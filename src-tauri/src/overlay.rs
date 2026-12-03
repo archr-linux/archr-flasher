@@ -28,7 +28,7 @@ const ARCHR_DIRS: &[&str] = &["dtbs", "overlays"];
 pub fn find_archr_partitions() -> Vec<String> {
     let mut results = Vec::new();
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
         let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
 
@@ -46,6 +46,18 @@ pub fn find_archr_partitions() -> Vec<String> {
 
             if is_archr_boot(Path::new(mount_point)) {
                 results.push(mount_point.to_string());
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(entries) = fs::read_dir("/Volumes") {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() && is_archr_boot(&path) {
+                    results.push(path.to_string_lossy().into_owned());
+                }
             }
         }
     }
