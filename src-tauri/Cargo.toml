@@ -1,6 +1,6 @@
 [package]
 name = "archr-flasher"
-version = "1.4.1"
+version = "1.4.2"
 description = "Arch R SD Card Flasher"
 authors = ["Arch R Linux"]
 edition = "2024"

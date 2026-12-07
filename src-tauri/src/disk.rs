@@ -1,5 +1,9 @@
 use serde::Serialize;
 
+/// The largest disk offered: every SDXC card fits (up to 2TB).
+#[allow(dead_code)]
+const MAX_CARD_BYTES: u64 = 2_000_000_000_000;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DiskInfo {
     pub device: String,
@@ -64,8 +68,10 @@ pub fn list_removable_disks() -> Vec<DiskInfo> {
             .unwrap_or(0);
         let size_bytes = size_sectors * 512;
 
-        // Skip empty or too large (>128GB, probably not an R36S SD card)
-        if size_bytes == 0 || size_bytes > 128 * 1_000_000_000 {
+        // Skip empty or too large: 2TB covers every SDXC card (the old 128GB
+        // cap hid 256GB+ cards, issue Arch-R#82) and keeps big fixed drives
+        // out of a destructive picker, as on macOS.
+        if size_bytes == 0 || size_bytes > MAX_CARD_BYTES {
             continue;
         }
 
@@ -236,7 +242,7 @@ pub fn list_removable_disks() -> Vec<DiskInfo> {
             // 2TB ceiling: big enough for every SDXC card (the old 128GB
             // cap silently hid 256GB+ cards), small enough to keep fixed
             // multi-terabyte drives out of a destructive picker.
-            if removable && size_bytes > 0 && size_bytes <= 2_000_000_000_000 {
+            if removable && size_bytes > 0 && size_bytes <= MAX_CARD_BYTES {
                 disks.push(DiskInfo {
                     device,
                     name: format!("{} ({})", name, format_size(size_bytes)),
@@ -294,7 +300,7 @@ pub fn list_removable_disks() -> Vec<DiskInfo> {
                 let name = item.get("FriendlyName").and_then(|v| v.as_str()).unwrap_or("SD Card");
                 let size_bytes = item.get("Size").and_then(|v| v.as_u64()).unwrap_or(0);
 
-                if size_bytes > 0 && size_bytes <= 128 * 1_000_000_000 {
+                if size_bytes > 0 && size_bytes <= MAX_CARD_BYTES {
                     disks.push(DiskInfo {
                         device: format!("\\\\.\\PhysicalDrive{}", number),
                         name: format!("{} ({})", name, format_size(size_bytes)),
