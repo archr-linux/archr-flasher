@@ -18,6 +18,8 @@
   "clone_desc": "克隆主板变体",
   "soysauce_name": "R36S Soysauce",
   "soysauce_desc": "Soysauce 版本",
+  "g350_name": "BatleXP G350",
+  "g350_desc": "Clone 镜像",
   "select_image": "选择镜像",
   "no_image": "未选择镜像",
   "image_variant_mismatch": "此镜像适用于 {image}，但当前选择的是 {console}。请下载 {console} 的镜像，或选择正确的掌机。",

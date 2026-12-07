@@ -4,7 +4,8 @@
 //!
 //! Game Console (R36S family): original/clone images, a mipi-panel.dtbo
 //! from the web generator and a `variant` marker on the boot partition.
-//! Soysauce boots the original image with extlinux.conf.soysauce.
+//! Soysauce boots the original image with extlinux.conf.soysauce, the
+//! BatleXP G350 the clone image with extlinux.conf.g350.
 //!
 //! AISLPC (RK3562): one image for every model. Each screen has its own
 //! device tree and its own extlinux.conf.<board> on the boot partition;
@@ -18,7 +19,7 @@ pub const FAMILY_AISLPC: &str = "aislpc";
 
 /// AISLPC console ids, as the frontend sends them. The id is also the
 /// suffix of the board's extlinux config (extlinux.conf.<id>).
-pub const AISLPC_BOARDS: &[&str] = &["rg43v-pro", "rg43v-pro-1024x600", "rg52-mini"];
+pub const AISLPC_BOARDS: &[&str] = &["rg43v-pro", "rg52-mini"];
 
 pub fn is_aislpc(console: &str) -> bool {
     AISLPC_BOARDS.contains(&console)
@@ -28,7 +29,7 @@ pub fn is_aislpc(console: &str) -> bool {
 pub fn image_family(console: &str) -> Option<&'static str> {
     match console {
         "original" | "soysauce" => Some(FAMILY_ORIGINAL),
-        "clone" => Some(FAMILY_CLONE),
+        "clone" | "g350" => Some(FAMILY_CLONE),
         FAMILY_AISLPC => Some(FAMILY_AISLPC),
         c if is_aislpc(c) => Some(FAMILY_AISLPC),
         _ => None,
@@ -37,7 +38,7 @@ pub fn image_family(console: &str) -> Option<&'static str> {
 
 /// Consoles the flash command accepts.
 pub fn is_known_console(console: &str) -> bool {
-    matches!(console, "original" | "clone" | "soysauce") || is_aislpc(console)
+    matches!(console, "original" | "clone" | "soysauce" | "g350") || is_aislpc(console)
 }
 
 /// The R36S family keeps its `variant` marker on the boot partition.
@@ -63,6 +64,16 @@ pub fn extlinux_switch(console: &str) -> Option<ExtlinuxSwitch> {
         return Some(ExtlinuxSwitch {
             source: "extlinux.conf.soysauce".into(),
             required: false,
+            backup: true,
+        });
+    }
+    // The G350 boots only with its own device tree, which U-Boot does not
+    // pick by itself; an image without extlinux.conf.g350 (before 3.2.0)
+    // cannot boot it, so it is required.
+    if console == "g350" {
+        return Some(ExtlinuxSwitch {
+            source: "extlinux.conf.g350".into(),
+            required: true,
             backup: true,
         });
     }
@@ -135,6 +146,7 @@ mod tests {
         assert_eq!(pick(RELEASE_3_1_1, "original"), Some("ArchR-R36S.aarch64-20261201-original.img.gz"));
         assert_eq!(pick(RELEASE_3_1_1, "soysauce"), Some("ArchR-R36S.aarch64-20261201-original.img.gz"));
         assert_eq!(pick(RELEASE_3_1_1, "clone"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
+        assert_eq!(pick(RELEASE_3_1_1, "g350"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
     }
 
     #[test]
@@ -174,6 +186,8 @@ mod tests {
         assert_eq!(image_family("rg35xx"), None);
         assert!(!is_known_console("rg35xx"));
         assert!(!is_known_console("aislpc"), "the family is not a console");
+        assert!(!is_known_console("rg43v-pro-1024x600"), "no such official model");
+        assert!(is_known_console("g350"));
     }
 
     #[test]
@@ -184,8 +198,9 @@ mod tests {
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.soysauce", false, true));
         let s = extlinux_switch("rg52-mini").unwrap();
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.rg52-mini", true, false));
-        let s = extlinux_switch("rg43v-pro-1024x600").unwrap();
-        assert_eq!(s.source, "extlinux.conf.rg43v-pro-1024x600");
+        let s = extlinux_switch("g350").unwrap();
+        assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.g350", true, true));
+        assert!(extlinux_switch("rg43v-pro-1024x600").is_none(), "no such official model");
     }
 
     #[test]
@@ -201,6 +216,7 @@ mod tests {
     fn only_game_consoles_write_the_variant_marker() {
         assert!(writes_variant_file("original"));
         assert!(writes_variant_file("soysauce"));
+        assert!(writes_variant_file("g350"));
         for board in AISLPC_BOARDS {
             assert!(!writes_variant_file(board));
         }

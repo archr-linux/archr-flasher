@@ -453,16 +453,16 @@ fn linux_aislpc_stage_switches_extlinux_and_writes_no_variant() {
         ).unwrap();
         let fat = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
         fat.root_dir().open_dir("extlinux").unwrap()
-            .create_file("extlinux.conf.rg43v-pro-1024x600").unwrap()
-            .write_all(b"rg43v-pro-1024x600 config").unwrap();
+            .create_file("extlinux.conf.rg52-mini").unwrap()
+            .write_all(b"rg52-mini config").unwrap();
         fat.unmount().unwrap();
     }
     let original = fs::read(&source).unwrap();
     let work = dir.path().join("cache");
     let prepared = PreparedImage::from_file(File::open(&source).unwrap(), source.clone()).unwrap();
-    let staged = super::stage_boot_config(prepared, Path::new(""), "rg43v-pro-1024x600", &work).unwrap();
+    let staged = super::stage_boot_config(prepared, Path::new(""), "rg52-mini", &work).unwrap();
     assert!(fs::read(&source).unwrap() == original, "the selected image was modified");
-    assert_eq!(boot_file(&staged.path, "extlinux/extlinux.conf"), b"rg43v-pro-1024x600 config");
+    assert_eq!(boot_file(&staged.path, "extlinux/extlinux.conf"), b"rg52-mini config");
     assert_eq!(boot_file(&staged.path, "overlays/mipi-panel.dtbo"), b"original panel");
     assert!(crate::rawwrite_unix::read_boot_file(&mut File::open(&staged.path).unwrap(), "variant").is_err());
     assert!(crate::rawwrite_unix::read_boot_file(&mut File::open(&staged.path).unwrap(), "extlinux/extlinux.conf.bak").is_err());

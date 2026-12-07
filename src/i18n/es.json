@@ -18,6 +18,8 @@
   "clone_desc": "Variante de placa clon",
   "soysauce_name": "R36S Soysauce",
   "soysauce_desc": "Edición Soysauce",
+  "g350_name": "BatleXP G350",
+  "g350_desc": "Imagen clon",
   "select_image": "Selecciona la imagen",
   "no_image": "Ninguna imagen seleccionada",
   "image_variant_mismatch": "Esta imagen es para {image}, pero la consola seleccionada es {console}. Descarga la imagen de {console} o elige la consola correcta.",

@@ -57,7 +57,7 @@ Grab the latest release for your platform from [Releases](https://github.com/arc
 
 ### Flash Tab
 
-1. **Console** — under **Game Console** pick **R36S Original**, **R36S Clone**, or **Soysauce**; under **AISLPC** pick **RG43V PRO (1024x768)**, **RG43V PRO (1024x600)**, or **RG52 MINI**
+1. **Console** — under **Game Console** pick **R36S Original**, **R36S Clone**, **Soysauce** or **BatleXP G350**; under **AISLPC** pick **RG43V PRO (1024x768)** or **RG52 MINI**
 2. **Image** — download the latest from GitHub, or pick a local `.img` / `.img.xz` / `.img.gz`. "Download image only" saves the console's image without flashing. AISLPC consoles skip the panel step: the flasher copies `extlinux/extlinux.conf.<board>` over `extlinux/extlinux.conf` after writing, and that is all they need
 3. **Panel** — select your motherboard revision from the curated list, or import a stock vendor `.dtb` to auto-generate a custom overlay
 4. **Customize** (optional) — rotation, stick inversion, HP invert, joypad variant, simple audio, vendor mode skip
