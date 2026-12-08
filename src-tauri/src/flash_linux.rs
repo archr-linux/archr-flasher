@@ -114,9 +114,35 @@ fn flash_core_linux(
         .unwrap_or(false);
     diag.push_str(&format!("systemd-inhibit available: {}\n", has_inhibit));
 
-    let mut cmd = if has_inhibit {
+    // Taking a block lock can itself need polkit authorization (no agent,
+    // or a session polkit does not count as active): systemd-inhibit then
+    // fails with "Interactive authentication required" before pkexec ever
+    // runs, and the whole flash failed (#17). Probe the locks first, the
+    // full set, then without shutdown, and flash without one if neither
+    // is granted.
+    let inhibit_what = if has_inhibit {
+        ["idle:sleep:shutdown", "idle:sleep"].into_iter().find(|what| {
+            Command::new("systemd-inhibit")
+                .arg(format!("--what={}", what))
+                .arg("--who=ArchR Flasher")
+                .arg("--why=Writing SD card")
+                .arg("--mode=block")
+                .arg("true")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        })
+    } else {
+        None
+    };
+    diag.push_str(&format!("inhibit lock: {}\n", inhibit_what.unwrap_or("none")));
+
+    let mut cmd = if let Some(what) = inhibit_what {
         let mut c = Command::new("systemd-inhibit");
-        c.arg("--what=idle:sleep:shutdown")
+        c.arg(format!("--what={}", what))
          .arg("--who=ArchR Flasher")
          .arg("--why=Writing SD card")
          .arg("--mode=block")

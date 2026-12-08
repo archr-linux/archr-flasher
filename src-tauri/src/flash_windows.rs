@@ -917,7 +917,14 @@ try {{
         throw "Could not mount boot partition to configure panel"
     }}
 
+    # Right after the rescan the letter can be assigned while the volume is
+    # still being mounted (#26): wait for it, up to 20 s.
     $bootDrive = "$($bootPart.DriveLetter):\"
+    $tries = 0
+    while (-not (Test-Path $bootDrive) -and $tries -lt 40) {{
+        Start-Sleep -Milliseconds 500
+        $tries++
+    }}
     if (-not (Test-Path $bootDrive)) {{
         throw "Boot partition drive $bootDrive not accessible"
     }}
