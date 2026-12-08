@@ -833,6 +833,22 @@ fn flash_core_windows(
     emit_progress(app, 95.0, "syncing");
     let switch = crate::console::extlinux_switch(variant);
 
+    // Files the image may lack (R36 Ultra: eeclone DTB and its config)
+    // go through a temp dir; the script copies each one only if missing.
+    let bundled = crate::console::bundled_boot_files(variant);
+    let bundle_dir = temp.join("archr-flash-bundle");
+    let _ = fs::remove_dir_all(&bundle_dir);
+    for file in bundled {
+        let dest = bundle_dir.join(file.path);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot stage {}: {}", file.path, e))?;
+        }
+        fs::write(&dest, file.bytes)
+            .map_err(|e| format!("Cannot stage {}: {}", file.path, e))?;
+    }
+    let bundle_list = bundled.iter().map(|f| f.path).collect::<Vec<_>>().join(";");
+
     let script_path = temp.join("archr-flash-config.ps1");
     let script_content = generate_windows_config_script();
     fs::write(&script_path, &script_content)
@@ -852,6 +868,8 @@ fn flash_core_windows(
         .env("ARCHR_EXTLINUX_SRC", switch.as_ref().map(|s| s.source.as_str()).unwrap_or(""))
         .env("ARCHR_EXTLINUX_REQUIRED", if switch.as_ref().is_some_and(|s| s.required) { "1" } else { "0" })
         .env("ARCHR_EXTLINUX_BACKUP", if switch.as_ref().is_some_and(|s| s.backup) { "1" } else { "0" })
+        .env("ARCHR_BUNDLE_DIR", &bundle_dir)
+        .env("ARCHR_BUNDLE_FILES", &bundle_list)
         .args([
             "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", script_path.to_str().unwrap_or(""),
@@ -866,6 +884,7 @@ fn flash_core_windows(
 
     let _ = fs::remove_file(&script_path);
     let _ = fs::remove_file(&progress_file);
+    let _ = fs::remove_dir_all(&bundle_dir);
 
     let cfg_stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -888,7 +907,8 @@ fn flash_core_windows(
 /// partition and lays down the panel config:
 /// - Copy the custom DTBO as overlays/mipi-panel.dtbo
 /// - Write the `variant` file (R36S family)
-/// - Switch extlinux.conf for soysauce and the AISLPC boards
+/// - Add the bundled boot files the image lacks (R36 Ultra)
+/// - Switch extlinux.conf for soysauce, G350, R36 Ultra and the AISLPC boards
 #[cfg(target_os = "windows")]
 fn generate_windows_config_script() -> String {
     // Pure-ASCII script; all variable input arrives via the environment
@@ -942,6 +962,23 @@ try {{
     # Write variant file (R36S family only; AISLPC boards take none)
     if ($env:ARCHR_WRITE_VARIANT -eq '1') {{
         Set-Content -Path (Join-Path $bootDrive "variant") -Value $Variant -NoNewline
+    }}
+
+    # Files an older image lacks (R36 Ultra: the eeclone DTB and its
+    # extlinux config), copied only when the card has none.
+    $bundleFiles = $env:ARCHR_BUNDLE_FILES
+    if (-not [string]::IsNullOrWhiteSpace($bundleFiles)) {{
+        foreach ($rel in $bundleFiles.Split(';')) {{
+            $relWin = $rel.Replace('/', '\')
+            $dest = Join-Path $bootDrive $relWin
+            if (-not (Test-Path -LiteralPath $dest)) {{
+                $destDir = Split-Path -Parent $dest
+                if (-not (Test-Path -LiteralPath $destDir)) {{
+                    New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+                }}
+                Copy-Item -LiteralPath (Join-Path $env:ARCHR_BUNDLE_DIR $relWin) -Destination $dest
+            }}
+        }}
     }}
 
     # Switch extlinux config for consoles that boot with their own one

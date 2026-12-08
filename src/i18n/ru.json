@@ -20,6 +20,8 @@
   "soysauce_desc": "Издание Soysauce",
   "g350_name": "BatleXP G350",
   "g350_desc": "Образ clone",
+  "r36ultra_name": "R36 Ultra",
+  "r36ultra_desc": "Образ original",
   "select_image": "Выберите образ",
   "no_image": "Образ не выбран",
   "image_variant_mismatch": "Этот образ для {image}, а выбрана консоль {console}. Скачайте образ для {console} или выберите правильную консоль.",

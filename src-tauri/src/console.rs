@@ -5,7 +5,8 @@
 //! Game Console (R36S family): original/clone images, a mipi-panel.dtbo
 //! from the web generator and a `variant` marker on the boot partition.
 //! Soysauce boots the original image with extlinux.conf.soysauce, the
-//! BatleXP G350 the clone image with extlinux.conf.g350.
+//! BatleXP G350 the clone image with extlinux.conf.g350, the R36 Ultra
+//! (GR36-MB board) the original image with extlinux.conf.eeclone.
 //!
 //! AISLPC (RK3562): one image for every model. Each screen has its own
 //! device tree and its own extlinux.conf.<board> on the boot partition;
@@ -28,7 +29,7 @@ pub fn is_aislpc(console: &str) -> bool {
 /// Release image family a console (or a family name) boots.
 pub fn image_family(console: &str) -> Option<&'static str> {
     match console {
-        "original" | "soysauce" => Some(FAMILY_ORIGINAL),
+        "original" | "soysauce" | "r36ultra" => Some(FAMILY_ORIGINAL),
         "clone" | "g350" => Some(FAMILY_CLONE),
         FAMILY_AISLPC => Some(FAMILY_AISLPC),
         c if is_aislpc(c) => Some(FAMILY_AISLPC),
@@ -38,7 +39,7 @@ pub fn image_family(console: &str) -> Option<&'static str> {
 
 /// Consoles the flash command accepts.
 pub fn is_known_console(console: &str) -> bool {
-    matches!(console, "original" | "clone" | "soysauce" | "g350") || is_aislpc(console)
+    matches!(console, "original" | "clone" | "soysauce" | "g350" | "r36ultra") || is_aislpc(console)
 }
 
 /// The R36S family keeps its `variant` marker on the boot partition.
@@ -77,6 +78,17 @@ pub fn extlinux_switch(console: &str) -> Option<ExtlinuxSwitch> {
             backup: true,
         });
     }
+    // The R36 Ultra boots the original image with the eeclone device tree,
+    // which the original boot.ini never picks. Images up to 3.2.0 ship
+    // neither the DTB nor the config: bundled_boot_files adds them first,
+    // so the switch always finds its source.
+    if console == "r36ultra" {
+        return Some(ExtlinuxSwitch {
+            source: "extlinux.conf.eeclone".into(),
+            required: true,
+            backup: true,
+        });
+    }
     if is_aislpc(console) {
         return Some(ExtlinuxSwitch {
             source: format!("extlinux.conf.{}", console),
@@ -85,6 +97,33 @@ pub fn extlinux_switch(console: &str) -> Option<ExtlinuxSwitch> {
         });
     }
     None
+}
+
+/// A file the flasher carries for a console whose image may lack it,
+/// written to the boot partition only when the image has none: a newer
+/// image's own copy always wins.
+pub struct BootFile {
+    pub path: &'static str,
+    pub bytes: &'static [u8],
+}
+
+const R36ULTRA_FILES: &[BootFile] = &[
+    BootFile {
+        path: "dtbs/rk3326-gameconsole-eeclone.dtb",
+        bytes: include_bytes!("../assets/r36ultra/rk3326-gameconsole-eeclone.dtb"),
+    },
+    BootFile {
+        path: "extlinux/extlinux.conf.eeclone",
+        bytes: include_bytes!("../assets/r36ultra/extlinux.conf.eeclone"),
+    },
+];
+
+/// Boot files to add when missing, before the extlinux switch.
+pub fn bundled_boot_files(console: &str) -> &'static [BootFile] {
+    match console {
+        "r36ultra" => R36ULTRA_FILES,
+        _ => &[],
+    }
 }
 
 /// Refuse a flash request the console cannot boot: an unknown console, or
@@ -147,6 +186,7 @@ mod tests {
         assert_eq!(pick(RELEASE_3_1_1, "soysauce"), Some("ArchR-R36S.aarch64-20261201-original.img.gz"));
         assert_eq!(pick(RELEASE_3_1_1, "clone"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
         assert_eq!(pick(RELEASE_3_1_1, "g350"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
+        assert_eq!(pick(RELEASE_3_1_1, "r36ultra"), Some("ArchR-R36S.aarch64-20261201-original.img.gz"));
     }
 
     #[test]
@@ -188,6 +228,7 @@ mod tests {
         assert!(!is_known_console("aislpc"), "the family is not a console");
         assert!(!is_known_console("rg43v-pro-1024x600"), "no such official model");
         assert!(is_known_console("g350"));
+        assert!(is_known_console("r36ultra"));
     }
 
     #[test]
@@ -200,6 +241,8 @@ mod tests {
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.rg52-mini", true, false));
         let s = extlinux_switch("g350").unwrap();
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.g350", true, true));
+        let s = extlinux_switch("r36ultra").unwrap();
+        assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.eeclone", true, true));
         assert!(extlinux_switch("rg43v-pro-1024x600").is_none(), "no such official model");
     }
 
@@ -217,8 +260,26 @@ mod tests {
         assert!(writes_variant_file("original"));
         assert!(writes_variant_file("soysauce"));
         assert!(writes_variant_file("g350"));
+        assert!(writes_variant_file("r36ultra"));
         for board in AISLPC_BOARDS {
             assert!(!writes_variant_file(board));
+        }
+    }
+
+    #[test]
+    fn only_r36ultra_bundles_boot_files() {
+        let files = bundled_boot_files("r36ultra");
+        let paths: Vec<_> = files.iter().map(|f| f.path).collect();
+        assert_eq!(paths, ["dtbs/rk3326-gameconsole-eeclone.dtb", "extlinux/extlinux.conf.eeclone"]);
+        // The switch reads the bundled config, which boots the eeclone DTB
+        // with the panel overlay.
+        let conf = std::str::from_utf8(files[1].bytes).unwrap();
+        assert!(conf.contains("\n  FDT /dtbs/rk3326-gameconsole-eeclone.dtb\n"), "{conf}");
+        assert!(conf.contains("FDTOVERLAYS /overlays/mipi-panel.dtbo"), "{conf}");
+        assert!(!conf.contains("@EXTRA_CMDLINE@"), "{conf}");
+        assert_eq!(&files[0].bytes[..4], &[0xd0, 0x0d, 0xfe, 0xed], "not a DTB");
+        for console in ["original", "clone", "soysauce", "g350", "rg43v-pro", "rg52-mini"] {
+            assert!(bundled_boot_files(console).is_empty(), "{console}");
         }
     }
 }

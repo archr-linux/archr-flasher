@@ -532,3 +532,49 @@ fn game_console_on_aislpc_layout_keeps_its_default_config() {
     patch_boot_partition(&image, Path::new(""), "original").unwrap();
     assert_eq!(boot_file(&image, "extlinux/extlinux.conf"), AISLPC_DEFAULT_CONF);
 }
+
+// ---- R36 Ultra: original image, eeclone DTB, extlinux.conf.eeclone ----
+
+#[test]
+fn r36ultra_adds_missing_eeclone_files_and_switches() {
+    // Images up to 3.2.0 ship neither file: the bundled ones go in, then
+    // extlinux.conf becomes the eeclone config with a backup.
+    let dir = tempfile::tempdir().unwrap();
+    let image = boot_image(dir.path());
+    let mut want = boot_tree(&image);
+    patch_boot_partition(&image, Path::new(""), "r36ultra").unwrap();
+    let files = crate::console::bundled_boot_files("r36ultra");
+    for f in files {
+        want.insert(f.path.into(), f.bytes.to_vec());
+    }
+    want.insert("variant".into(), b"r36ultra".to_vec());
+    want.insert("extlinux/extlinux.conf.bak".into(), b"default config".to_vec());
+    want.insert("extlinux/extlinux.conf".into(), files[1].bytes.to_vec());
+    assert_eq!(boot_tree(&image), want);
+}
+
+#[test]
+fn r36ultra_keeps_the_image_own_eeclone_files() {
+    // A newer image carries its own DTB and config: they win.
+    let dir = tempfile::tempdir().unwrap();
+    let image = boot_image(dir.path());
+    {
+        let img = OpenOptions::new().read(true).write(true).open(&image).unwrap();
+        let slice = fscommon::StreamSlice::new(img, BOOT_START, BOOT_START + BOOT_SIZE).unwrap();
+        let fat = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
+        let root = fat.root_dir();
+        root.create_dir("dtbs").unwrap()
+            .create_file("rk3326-gameconsole-eeclone.dtb").unwrap()
+            .write_all(b"image dtb").unwrap();
+        root.open_dir("extlinux").unwrap()
+            .create_file("extlinux.conf.eeclone").unwrap()
+            .write_all(b"image eeclone config").unwrap();
+        drop(root);
+        fat.unmount().unwrap();
+    }
+    patch_boot_partition(&image, Path::new(""), "r36ultra").unwrap();
+    assert_eq!(boot_file(&image, "dtbs/rk3326-gameconsole-eeclone.dtb"), b"image dtb");
+    assert_eq!(boot_file(&image, "extlinux/extlinux.conf.eeclone"), b"image eeclone config");
+    assert_eq!(boot_file(&image, "extlinux/extlinux.conf"), b"image eeclone config");
+    assert_eq!(boot_file(&image, "extlinux/extlinux.conf.bak"), b"default config");
+}

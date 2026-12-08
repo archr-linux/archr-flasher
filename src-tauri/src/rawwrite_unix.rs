@@ -308,6 +308,25 @@ pub fn patch_boot_partition(image: &mut File, dtbo: &Path, variant: &str) -> Res
                 .map_err(|e| format!("err:image_patch writing variant: {}", e))?;
         }
 
+        // Files an older image lacks (R36 Ultra: the eeclone DTB and its
+        // extlinux config), added only when missing.
+        for file in crate::console::bundled_boot_files(variant) {
+            if root.open_file(file.path).is_ok() {
+                continue;
+            }
+            if let Some((dir, _)) = file.path.rsplit_once('/') {
+                root.create_dir(dir)
+                    .map_err(|e| format!("err:image_patch {} dir: {}", dir, e))?;
+            }
+            let mut f = root
+                .create_file(file.path)
+                .map_err(|e| format!("err:image_patch creating {}: {}", file.path, e))?;
+            f.truncate()
+                .map_err(|e| format!("err:image_patch truncating {}: {}", file.path, e))?;
+            f.write_all(file.bytes)
+                .map_err(|e| format!("err:image_patch writing {}: {}", file.path, e))?;
+        }
+
         if let Some(switch) = crate::console::extlinux_switch(variant) {
             let extlinux = root
                 .open_dir("extlinux")
