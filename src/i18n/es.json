@@ -106,7 +106,7 @@
   "error_report_github": "Reportar en GitHub",
   "group_game_console": "Game Console",
   "group_aislpc": "AISLPC",
-  "aislpc_name": "AISLPC (RG43V PRO / RG52 MINI)",
+  "aislpc_name": "AISLPC (RG43V PRO / RG43H PRO / RG52 MINI)",
   "aislpc_no_overlay": "No hace falta overlay: después de grabar, el grabador ajusta extlinux.conf para {console}. No hay nada más que hacer.",
   "not_in_release": "No está en la última versión",
   "save_image": "Solo descargar la imagen (sin grabar)...",
