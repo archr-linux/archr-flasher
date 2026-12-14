@@ -82,6 +82,7 @@ const CONSOLES = {
   'soysauce':           { family: 'original', name: () => t('soysauce_name') },
   'g350':               { family: 'clone',    name: () => t('g350_name') },
   'rg43v-pro':          { family: 'aislpc',   name: () => 'RG43V PRO (1024x768)' },
+  'rg43h-pro':          { family: 'aislpc',   name: () => 'RG43H PRO (1024x768)' },
   'rg52-mini':          { family: 'aislpc',   name: () => 'RG52 MINI' },
 };
 const FAMILY_NAMES = { original: 'original_name', clone: 'clone_name', aislpc: 'aislpc_name' };

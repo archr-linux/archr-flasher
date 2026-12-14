@@ -104,7 +104,7 @@
   "error_report_github": "Report on GitHub",
   "group_game_console": "Game Console",
   "group_aislpc": "AISLPC",
-  "aislpc_name": "AISLPC (RG43V PRO / RG52 MINI)",
+  "aislpc_name": "AISLPC (RG43V PRO / RG43H PRO / RG52 MINI)",
   "aislpc_no_overlay": "No overlay needed: after writing, the flasher sets extlinux.conf for {console}. Nothing else to do.",
   "not_in_release": "Not in the latest release",
   "save_image": "Download image only (don't flash)...",

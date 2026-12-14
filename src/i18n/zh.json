@@ -104,7 +104,7 @@
   "error_report_github": "在 GitHub 上报告",
   "group_game_console": "Game Console",
   "group_aislpc": "AISLPC",
-  "aislpc_name": "AISLPC (RG43V PRO / RG52 MINI)",
+  "aislpc_name": "AISLPC (RG43V PRO / RG43H PRO / RG52 MINI)",
   "aislpc_no_overlay": "无需覆盖层：写入后，烧录器会为 {console} 设置 extlinux.conf。无需其他操作。",
   "not_in_release": "最新版本中没有",
   "save_image": "仅下载镜像（不烧录）...",
