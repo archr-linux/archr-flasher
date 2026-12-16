@@ -127,7 +127,7 @@ pub(crate) fn validate_image_file(file: &mut File) -> Result<u64, String> {
     }
     let expected = matches!(types.as_slice(), [0x0b | 0x0c, 0x83] | [0x0b | 0x0c, 0x83 | 0xda, 0x83]);
     if !expected {
-        return Err("Invalid image: expected ArchR FAT32 boot and Linux root/storage partitions".into());
+        return Err("Invalid image: expected ArcherOS FAT32 boot and Linux root/storage partitions".into());
     }
     file.seek(SeekFrom::Start(0)).map_err(|e| format!("Cannot rewind image: {}", e))?;
     Ok(size)

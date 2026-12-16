@@ -1,5 +1,5 @@
 <p align="center">
-  <strong>Arch R Flasher</strong><br>
+  <strong>ArcherOS Flasher</strong><br>
   Flash. Select panel. Play.
 </p>
 
@@ -9,7 +9,7 @@
 
 ---
 
-Cross-platform desktop app for flashing [Arch R](https://github.com/archr-linux/Arch-R) onto R36S Original, R36S Clone, and Soysauce gaming consoles, and the AISLPC RG43V PRO and RG52 MINI (RK3562). Handles image download, SD card writing, and per-motherboard panel configuration in one step.
+Cross-platform desktop app for flashing [ArcherOS](https://github.com/archr-linux/Arch-R) onto R36S Original, R36S Clone, and Soysauce gaming consoles, and the AISLPC RG43V PRO and RG52 MINI (RK3562). Handles image download, SD card writing, and per-motherboard panel configuration in one step.
 
 ## Features
 
@@ -37,6 +37,8 @@ Cross-platform desktop app for flashing [Arch R](https://github.com/archr-linux/
 > ```bash
 > xattr -cr "/Applications/Arch R Flasher.app"
 > ```
+>
+> The app keeps its installed name, "Arch R Flasher", so updates find the copy you have; the window says ArcherOS Flasher.
 >
 > Then open it normally.
 
@@ -68,9 +70,9 @@ The app decompresses the image, writes it to the SD card with retries, then moun
 
 ### Overlay Tab
 
-Change the display panel on an already-flashed Arch R SD card without reflashing:
+Change the display panel on an already-flashed ArcherOS SD card without reflashing:
 
-1. Insert an Arch R SD card
+1. Insert an ArcherOS SD card
 2. App auto-detects the BOOT partition and shows the current panel + settings
 3. Select a new panel and/or adjust customizations
 4. **Apply**
@@ -159,7 +161,7 @@ archr-flasher/
 6. Mount BOOT partition (with retry) and inject DTBO as `overlays/mipi-panel.dtbo`
 
 **Overlay flow:**
-1. Detect a mounted Arch R BOOT partition
+1. Detect a mounted ArcherOS BOOT partition
 2. Read current `mipi-panel.dtbo` — identify panel via `panel_description` hash
 3. User picks a new panel (built-in or custom DTB) + customizations
 4. Build DTBO and write it back to `overlays/mipi-panel.dtbo`
@@ -184,4 +186,4 @@ Licensed under the terms of the [GNU GPL Version 2](https://choosealicense.com/l
 
 ## Credits
 
-Part of the [Arch R](https://github.com/archr-linux/Arch-R) project, built on top of [ROCKNIX](https://github.com/ROCKNIX/distribution).
+Part of the [ArcherOS](https://github.com/archr-linux/Arch-R) project, built on top of [ROCKNIX](https://github.com/ROCKNIX/distribution).

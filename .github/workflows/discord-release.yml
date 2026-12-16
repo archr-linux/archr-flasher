@@ -20,7 +20,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           URL: ${{ github.event.release.html_url }}
           BODY: ${{ github.event.release.body }}
-          TITLE: "Nova versão do Arch R Flasher"
+          TITLE: "Nova versão do ArcherOS Flasher"
         run: |
           if [ -z "$WEBHOOK" ]; then
             echo "DISCORD_WEBHOOK_URL is not set; nothing posted."
@@ -29,6 +29,6 @@ jobs:
           notes=$(printf "%s" "$BODY" | head -c 3500)
           [ "${#BODY}" -gt 3500 ] && notes="$notes…"
           jq -n --arg title "${NAME:-$TAG}" --arg url "$URL" --arg notes "$notes" --arg head "$TITLE" \
-            '{username: "Arch R", content: ($head + ": **" + $title + "**"),
+            '{username: "ArcherOS", content: ($head + ": **" + $title + "**"),
               embeds: [{title: $title, url: $url, description: $notes, color: 9924082}]}' |
             curl -fsS -H "Content-Type: application/json" -d @- "$WEBHOOK"

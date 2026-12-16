@@ -11,6 +11,8 @@ mod preflight;
 mod image_cache;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod brand_tests;
 #[cfg(all(test, unix))]
 mod flash_tests;
 // Privileged disk-write helper, run as the hidden `__flash-write`

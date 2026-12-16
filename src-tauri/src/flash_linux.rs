@@ -124,7 +124,7 @@ fn flash_core_linux(
         ["idle:sleep:shutdown", "idle:sleep"].into_iter().find(|what| {
             Command::new("systemd-inhibit")
                 .arg(format!("--what={}", what))
-                .arg("--who=ArchR Flasher")
+                .arg("--who=ArcherOS Flasher")
                 .arg("--why=Writing SD card")
                 .arg("--mode=block")
                 .arg("true")
@@ -143,7 +143,7 @@ fn flash_core_linux(
     let mut cmd = if let Some(what) = inhibit_what {
         let mut c = Command::new("systemd-inhibit");
         c.arg(format!("--what={}", what))
-         .arg("--who=ArchR Flasher")
+         .arg("--who=ArcherOS Flasher")
          .arg("--why=Writing SD card")
          .arg("--mode=block")
          .arg("pkexec");

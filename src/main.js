@@ -1,4 +1,4 @@
-// Arch R Flasher: Wizard Frontend
+// ArcherOS Flasher: Wizard Frontend
 // Tauri 2 IPC: all backend calls go through invoke()
 
 const $ = (id) => document.getElementById(id);
@@ -392,7 +392,7 @@ $('btn-select-file').addEventListener('click', async () => {
   if (busy) return;
   try {
     const selected = await window.__TAURI__.dialog.open({
-      filters: [{ name: 'Arch R Image', extensions: ['img', 'xz', 'gz'] }]
+      filters: [{ name: 'ArcherOS Image', extensions: ['img', 'xz', 'gz'] }]
     });
     if (selected) {
       const mismatch = imageMismatch(selected);
@@ -445,7 +445,7 @@ $('btn-save-image').addEventListener('click', async () => {
     const release = await invoke('check_latest_release', { variant });
     const dest = await window.__TAURI__.dialog.save({
       defaultPath: release.image_name,
-      filters: [{ name: 'Arch R Image', extensions: ['gz', 'xz'] }],
+      filters: [{ name: 'ArcherOS Image', extensions: ['gz', 'xz'] }],
     });
     if (dest) {
       const dlProg = $('download-progress');
