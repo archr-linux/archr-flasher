@@ -71,10 +71,8 @@ body {
   padding: 0 16px 20px;
 }
 
-.logo-mark { width: 1.4em; height: 1.4em; flex: none; }
+.logo-full { width: 100%; max-width: 160px; height: auto; }
 
-.arch { color: #00EFFF; }
-.r { color: var(--text); }
 
 /* Mode tabs (Flash / Overlay) */
 .mode-tabs {

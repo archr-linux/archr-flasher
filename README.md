@@ -1,4 +1,11 @@
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ArcherOS.svg">
+    <img src="assets/ArcherOS-light.svg" alt="ArcherOS" width="360">
+  </picture>
+</p>
+
+<p align="center">
   <strong>ArcherOS Flasher</strong><br>
   Flash. Select panel. Play.
 </p>
