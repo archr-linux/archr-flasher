@@ -61,14 +61,19 @@ body {
 }
 
 .logo {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font-size: 22px;
   font-weight: 700;
-  letter-spacing: 2px;
+  letter-spacing: 1px;
   padding: 0 16px 20px;
 }
 
-.arch { color: var(--blue); }
+.logo-mark { width: 1.4em; height: 1.4em; flex: none; }
+
+.arch { color: #00EFFF; }
 .r { color: var(--text); }
 
 /* Mode tabs (Flash / Overlay) */
