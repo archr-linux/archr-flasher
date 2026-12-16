@@ -328,9 +328,16 @@ pub fn patch_boot_partition(image: &mut File, dtbo: &Path, variant: &str) -> Res
         }
 
         if let Some(switch) = crate::console::extlinux_switch(variant) {
-            let extlinux = root
-                .open_dir("extlinux")
-                .map_err(|e| format!("err:image_patch extlinux dir: {}", e))?;
+            let missing_config = |e: std::io::Error| {
+                format!("err:image_no_board_config extlinux/{} is not in this image ({})", switch.source, e)
+            };
+            let extlinux = root.open_dir("extlinux").map_err(|e| {
+                if switch.required && e.kind() == std::io::ErrorKind::NotFound {
+                    missing_config(e)
+                } else {
+                    format!("err:image_patch extlinux dir: {}", e)
+                }
+            })?;
             let mut board = Vec::new();
             match extlinux.open_file(&switch.source) {
                 Ok(mut f) => {
@@ -340,12 +347,7 @@ pub fn patch_boot_partition(image: &mut File, dtbo: &Path, variant: &str) -> Res
                 // Older soysauce images without the alternate config keep
                 // the default; an AISLPC image must carry the board's.
                 Err(_) if !switch.required => {}
-                Err(e) => {
-                    return Err(format!(
-                        "err:image_no_board_config extlinux/{} is not in this image ({})",
-                        switch.source, e
-                    ));
-                }
+                Err(e) => return Err(missing_config(e)),
             }
             if board.is_empty() && switch.required {
                 return Err(format!(

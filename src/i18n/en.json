@@ -115,5 +115,6 @@
   "overlay_not_needed": "not needed (extlinux.conf set for this console)",
   "done_aislpc": "SD card ready! Insert it in your {console} and power on.",
   "error_no_image_aislpc": "The latest release has no image for AISLPC consoles yet. Use \"Select file\" with a local AISLPC image (...-aislpc.img.gz).",
+  "error_rg43h_config": "This image has no usable extlinux.conf.rg43h-pro for the RG43H PRO. Download a newer AISLPC image with RG43H PRO support.",
   "error_no_board_config": "This image has no screen config for the selected console. Use the AISLPC image (...-aislpc.img.gz)."
 }

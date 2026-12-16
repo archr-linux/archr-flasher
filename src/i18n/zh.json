@@ -115,5 +115,6 @@
   "overlay_not_needed": "不需要（已为此主机设置 extlinux.conf）",
   "done_aislpc": "SD 卡已就绪！插入你的 {console} 并开机。",
   "error_no_image_aislpc": "最新版本还没有 AISLPC 主机的镜像。请用“选择文件”选择本地 AISLPC 镜像（...-aislpc.img.gz）。",
+  "error_rg43h_config": "此镜像中的 extlinux.conf.rg43h-pro 文件缺失或为空。请下载支持 RG43H PRO 的新版 AISLPC 镜像。",
   "error_no_board_config": "此镜像没有所选主机的屏幕配置。请使用 AISLPC 镜像（...-aislpc.img.gz）。"
 }

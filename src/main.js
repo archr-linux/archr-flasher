@@ -877,9 +877,11 @@ function translateError(msg) {
     [/not enough temp space/i, 'error_no_space'],
     [/device not found|was the sd card removed/i, 'error_device_removed'],
     [/not a removable/i, 'error_not_removable'],
+    // Check the board error before the generic "no ... image ... found" pattern.
+    [/err:image_no_board_config\s+extlinux\/extlinux\.conf\.rg43h-pro\b/i, 'error_rg43h_config'],
+    [/err:image_no_board_config/i, 'error_no_board_config'],
     [/no image found for 'aislpc'/i, 'error_no_image_aislpc'],
     [/no.*image.*found/i, 'error_no_image'],
-    [/err:image_no_board_config/i, 'error_no_board_config'],
     [/^offline:|network|dns|connect|timeout|reqwest::Error|tcp.*reset/i, 'error_network'],
     [/checksum.*fail|sha256 mismatch/i, 'error_checksum_failed'],
     [/verify_failed/i, 'error_verify_failed'],

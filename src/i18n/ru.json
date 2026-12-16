@@ -115,5 +115,6 @@
   "overlay_not_needed": "не нужен (extlinux.conf настроен для этой консоли)",
   "done_aislpc": "SD-карта готова! Вставьте её в {console} и включите.",
   "error_no_image_aislpc": "В последнем выпуске пока нет образа для консолей AISLPC. Нажмите «Выбрать файл» и укажите локальный образ AISLPC (...-aislpc.img.gz).",
+  "error_rg43h_config": "Файл extlinux.conf.rg43h-pro отсутствует или пуст. Скачайте более новый образ AISLPC с поддержкой RG43H PRO.",
   "error_no_board_config": "В этом образе нет настройки экрана для выбранной консоли. Используйте образ AISLPC (...-aislpc.img.gz)."
 }

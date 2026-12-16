@@ -525,6 +525,30 @@ fn aislpc_board_refuses_an_image_without_its_config() {
 }
 
 #[test]
+fn rg43h_requires_its_own_config_even_when_the_default_is_present() {
+    for missing_dir in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let image = aislpc_boot_image(dir.path());
+        let img = OpenOptions::new().read(true).write(true).open(&image).unwrap();
+        let slice = fscommon::StreamSlice::new(img, BOOT_START, BOOT_START + BOOT_SIZE).unwrap();
+        let fat = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
+        {
+            let root = fat.root_dir();
+            if missing_dir {
+                root.rename("extlinux", &root, "other").unwrap();
+            } else {
+                root.remove("extlinux/extlinux.conf.rg43h-pro").unwrap();
+            }
+        }
+        fat.unmount().unwrap();
+        let before = boot_tree(&image);
+        let err = patch_boot_partition(&image, Path::new(""), "rg43h-pro").unwrap_err();
+        assert!(err.contains("err:image_no_board_config extlinux/extlinux.conf.rg43h-pro"), "{err}");
+        assert_eq!(boot_tree(&image), before);
+    }
+}
+
+#[test]
 fn game_console_on_aislpc_layout_keeps_its_default_config() {
     // Original/clone never touch extlinux.conf.
     let dir = tempfile::tempdir().unwrap();
