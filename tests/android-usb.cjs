@@ -46,7 +46,15 @@ const path = require('node:path')
       const action = (id) => p.locator('[data-action="' + id + '"]')
       const click = (id) => action(id).click()
       await click('flash')
-      assert.equal(await p.locator('.g2 .card span').count(), 4)
+      assert.deepEqual(await p.locator('.g2 .card[data-action^="rg"]').allTextContents(), [
+        'RG43V PRO',
+        'RG52 MINI',
+      ])
+      assert.equal(await p.locator('.g2 .card small').count(), 2)
+      if (locale === 'pt') {
+        assert.equal(await action('g350').locator('small').innerText(), 'Imagem clone')
+        assert.equal(await action('r36ultra').locator('small').innerText(), 'Imagem original')
+      }
       await click('next')
       await click('sample')
       await click('next')

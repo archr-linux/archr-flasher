@@ -32,8 +32,8 @@ const consoles = {
   soysauce: ['R36S Soysauce'],
   g350: ['BatleXP G350', t('clone')],
   r36ultra: ['R36 Ultra', t('original')],
-  'rg43v-pro': ['RG43V PRO', '1024×768'],
-  'rg52-mini': ['RG52 MINI', '720×1280'],
+  'rg43v-pro': ['RG43V PRO'],
+  'rg52-mini': ['RG52 MINI'],
 }
 const defaults = () => ({
   console: 'original',
