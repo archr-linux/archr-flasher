@@ -38,6 +38,10 @@ mod rawwrite_unix;
 // as "write-protected" errors.
 #[cfg(target_os = "windows")]
 mod flash_windows;
+#[cfg(any(windows, test))]
+mod windows_boot;
+#[cfg(any(windows, test))]
+mod windows_write;
 
 use disk::DiskInfo;
 use github::{DownloadResult, ReleaseInfo};

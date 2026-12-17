@@ -75,12 +75,13 @@
   "error_open_image": "Cannot open image file.",
   "error_prepare_flash": "Cannot prepare flash operation.",
   "error_flash_failed": "Flash failed. Check that the SD card is inserted and not write-protected.",
-  "error_verify_failed": "Verification failed: SD card contents differ from written image. Try a different SD card.",
+  "error_verify_read": "Could not read the card to verify the write. Reconnect the reader to another USB port and retry. If needed, try another reader or card.",
+  "error_verify_failed": "The data read back differs from the image. Do not use this copy. Try another USB port or reader, then a different card.",
   "error_invalid_device": "Invalid device selected.",
   "error_write_protected": "The card is write-protected. Check the lock switch on the SD adapter.",
-  "error_device_busy": "The card is in use by another program. Close any window showing it (and run as administrator), then try again.",
+  "error_device_busy": "Card access was denied. Close apps using the card and check the adapter lock and access permissions.",
   "error_card_in_use": "Close whatever is using the card (file manager, terminal) and try again. Nothing was written.",
-  "error_media": "Media error while accessing the card. It may be failing — try another SD card.",
+  "error_media": "Writing to the card failed. Check the reader connection and try another USB port. If needed, try another reader or card.",
   "error_open_device": "Could not open the SD card device.",
   "overlay_sd": "SD Card",
   "overlay_no_sd": "Insert an ArcherOS SD card",
@@ -115,5 +116,5 @@
   "overlay_not_needed": "not needed (extlinux.conf set for this console)",
   "done_aislpc": "SD card ready! Insert it in your {console} and power on.",
   "error_no_image_aislpc": "The latest release has no image for AISLPC consoles yet. Use \"Select file\" with a local AISLPC image (...-aislpc.img.gz).",
-  "error_no_board_config": "This image has no screen config for the selected console. Use the AISLPC image (...-aislpc.img.gz)."
+  "error_no_board_config": "The boot configuration or DTB for this console is missing or invalid. Check the model and use a recent compatible image."
 }

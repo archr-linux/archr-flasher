@@ -501,3 +501,24 @@ fn aislpc_release_image_stages_every_board() {
     }
     assert_eq!(read(source, "extlinux/extlinux.conf").unwrap(), original_conf, "the source image was modified");
 }
+
+#[test]
+fn helper_failure_keeps_the_cause_before_the_script_exit() {
+    for (cause, token) in [
+        ("Error reading from storage. SD card may be broken. (offset 0: Input/output error (os error 5))", "err:verify_read"),
+        ("Verifying write failed. Contents of SD card is different from what was written to it.", "verify_failed"),
+        ("device write at offset 4096: Input/output error", "err:media"),
+        ("fsync at offset 8192: Input/output error", "err:media"),
+        ("final fsync: Input/output error", "err:media"),
+        ("verify: short read on device (1 of 4096 bytes)", "err:verify_read"),
+    ] {
+        let stderr = format!("write done\nflash error: {cause}\ndd failed: archr-flash-write exit 1\npkexec failed");
+        let error = super::helper_error(&stderr);
+        assert!(error.starts_with(token), "{error}");
+        assert!(error.contains(cause));
+    }
+    assert_eq!(super::helper_error("card in use: sdb1"), "err:card_in_use sdb1");
+    assert_eq!(super::helper_error("dd failed: invalid device"), "dd error: invalid device");
+    assert_eq!(super::helper_error("Not authorized"), "cancelled");
+    assert!(!super::helper_error("flash error: image read at offset 1: permission denied").contains("err:media"));
+}

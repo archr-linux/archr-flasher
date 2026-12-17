@@ -578,3 +578,43 @@ fn r36ultra_keeps_the_image_own_eeclone_files() {
     assert_eq!(boot_file(&image, "extlinux/extlinux.conf"), b"image eeclone config");
     assert_eq!(boot_file(&image, "extlinux/extlinux.conf.bak"), b"default config");
 }
+
+#[test]
+fn windows_requires_the_selected_config_and_its_device_tree_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = aislpc_boot_image(dir.path());
+    let check = |model| crate::windows_boot::check(&mut File::open(&path).unwrap(), model);
+    assert!(check("g350").unwrap_err().contains("extlinux.conf.g350"));
+    assert!(check("rg52-mini").unwrap_err().contains("rk3562-aislpc-rg52-mini.dtb"));
+    let put = |name: &str, bytes: &[u8]| {
+        let img = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        let slice = fscommon::StreamSlice::new(img, BOOT_START, BOOT_START + BOOT_SIZE).unwrap();
+        let fat = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
+        {
+            let mut file = fat.root_dir().create_file(name).unwrap();
+            file.truncate().unwrap();
+            file.write_all(bytes).unwrap();
+        }
+        fat.unmount().unwrap();
+    };
+    let dtb = crate::console::bundled_boot_files("r36ultra")[0].bytes;
+    put("dtbs/rk3562-aislpc-rg52-mini.dtb", dtb);
+    let original = boot_tree(&path);
+    check("rg52-mini").unwrap();
+    assert_eq!(boot_tree(&path), original);
+    for malformed in ["", "# FDT /dtbs/foo.dtb", "FDT /dtbs/missing.dtb", "FDT /dtbs/../KERNEL"] {
+        put("extlinux/extlinux.conf.rg52-mini", malformed.as_bytes());
+        assert!(check("rg52-mini").unwrap_err().starts_with("err:image_no_board_config"));
+    }
+}
+
+#[test]
+fn windows_boot_preflight_keeps_the_ultra_fallback_and_optional_soysauce() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = boot_image(dir.path());
+    let mut file = File::open(&path).unwrap();
+    for variant in ["r36ultra","soysauce","original","clone"] {
+        crate::windows_boot::check(&mut file, variant).unwrap();
+        assert_eq!(file.stream_position().unwrap(), 0);
+    }
+}

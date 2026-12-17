@@ -876,13 +876,9 @@ function translateError(msg) {
     [/not enough temp space/i, 'error_no_space'],
     [/device not found|was the sd card removed/i, 'error_device_removed'],
     [/not a removable/i, 'error_not_removable'],
-    [/no image found for 'aislpc'/i, 'error_no_image_aislpc'],
-    [/no.*image.*found/i, 'error_no_image'],
+    // Explicit storage errors take precedence over incidental words in paths.
     [/err:image_no_board_config/i, 'error_no_board_config'],
-    [/^offline:|network|dns|connect|timeout|reqwest::Error|tcp.*reset/i, 'error_network'],
-    [/checksum.*fail|sha256 mismatch/i, 'error_checksum_failed'],
-    [/verify_failed/i, 'error_verify_failed'],
-    // Stable tokens from the native Windows writer (flash_windows.rs).
+    [/err:verify_read/i, 'error_verify_read'],
     [/err:write_protected/i, 'error_write_protected'],
     [/err:device_busy/i, 'error_device_busy'],
     [/err:card_in_use/i, 'error_card_in_use'],
@@ -890,6 +886,11 @@ function translateError(msg) {
     [/err:open_device/i, 'error_open_device'],
     [/err:dd_write|err:write_failed/i, 'error_write_failed'],
     [/err:mount_boot/i, 'error_mount_boot'],
+    [/verify_failed/i, 'error_verify_failed'],
+    [/no image found for 'aislpc'/i, 'error_no_image_aislpc'],
+    [/no.*image.*found/i, 'error_no_image'],
+    [/^offline:|network|dns|connect|timeout|reqwest::Error|tcp.*reset/i, 'error_network'],
+    [/checksum.*fail|sha256 mismatch/i, 'error_checksum_failed'],
     [/failed to run pkexec|osascript error|failed to run powershell|failed to run authopen/i, 'error_privilege'],
     [/not authorized|dismissed/i, 'error_privilege'],
     [/decompress error|xzdecoder/i, 'error_decompress'],
@@ -900,8 +901,9 @@ function translateError(msg) {
     [/flash failed/i, 'error_flash_failed'],
     [/invalid device|invalid disk/i, 'error_invalid_device'],
   ];
+  const cause = msg.replace(/ \(log: [^\n]*\)$/, '');
   for (const [regex, key] of patterns) {
-    if (regex.test(msg)) { if (key === null) break; return t(key); }
+    if (regex.test(cause)) { if (key === null) break; return t(key); }
   }
   return t('error') + ': ' + msg;
 }

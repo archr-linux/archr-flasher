@@ -75,12 +75,13 @@
   "error_open_image": "Não foi possível abrir o arquivo de imagem.",
   "error_prepare_flash": "Não foi possível preparar a gravação.",
   "error_flash_failed": "Falha na gravação. Verifique se o cartão SD está inserido e sem proteção contra escrita.",
-  "error_verify_failed": "Falha na verificação: o conteúdo do cartão SD difere da imagem gravada. Tente outro cartão.",
+  "error_verify_read": "Não foi possível reler o cartão para conferir a gravação. Reconecte o leitor em outra porta USB e tente de novo. Se persistir, teste outro leitor ou cartão.",
+  "error_verify_failed": "O cartão devolveu dados diferentes da imagem. Não use esta gravação. Tente outra porta USB ou outro leitor. Se persistir, teste outro cartão.",
   "error_invalid_device": "Dispositivo selecionado inválido.",
   "error_write_protected": "O cartão está protegido contra gravação. Verifique a trava do adaptador SD.",
-  "error_device_busy": "O cartão está em uso por outro programa. Feche qualquer janela que o mostre (e rode como administrador) e tente de novo.",
+  "error_device_busy": "O acesso ao cartão foi negado. Feche os programas que usam o cartão e confira a trava do adaptador e as permissões.",
   "error_card_in_use": "Feche o que estiver usando o cartão (gerenciador de arquivos, terminal) e tente de novo. Nada foi gravado.",
-  "error_media": "Erro de mídia ao acessar o cartão. Ele pode estar com defeito — tente outro cartão SD.",
+  "error_media": "Falha de gravação no cartão. Verifique a conexão do leitor e tente outra porta USB. Se persistir, teste outro leitor ou cartão.",
   "error_open_device": "Não foi possível abrir o dispositivo do cartão SD.",
   "overlay_sd": "Cartão SD",
   "overlay_no_sd": "Insira um cartão SD com ArcherOS",
@@ -115,5 +116,5 @@
   "overlay_not_needed": "não precisa (extlinux.conf ajustado para este console)",
   "done_aislpc": "Cartão SD pronto! Coloque no seu {console} e ligue.",
   "error_no_image_aislpc": "A última versão ainda não tem imagem para os consoles AISLPC. Use \"Selecionar arquivo\" com uma imagem AISLPC local (...-aislpc.img.gz).",
-  "error_no_board_config": "Esta imagem não tem a configuração de tela do console escolhido. Use a imagem AISLPC (...-aislpc.img.gz)."
+  "error_no_board_config": "A configuração de boot ou o arquivo DTB do console está ausente ou inválido. Confira o modelo e use uma imagem compatível e atualizada."
 }

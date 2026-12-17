@@ -75,12 +75,13 @@
   "error_open_image": "No se puede abrir el archivo de imagen.",
   "error_prepare_flash": "No se puede preparar la grabación.",
   "error_flash_failed": "Grabación fallida. Verifica que la SD esté insertada y sin protección contra escritura.",
-  "error_verify_failed": "Verificación fallida: el contenido de la SD difiere de la imagen grabada. Prueba otra SD.",
+  "error_verify_read": "No se pudo leer la tarjeta para verificar la grabación. Conecta el lector a otro puerto USB. Si persiste, prueba otro lector o tarjeta.",
+  "error_verify_failed": "Los datos leídos no coinciden con la imagen. No uses esta copia. Prueba otro puerto USB o lector y, si persiste, otra tarjeta.",
   "error_invalid_device": "Dispositivo seleccionado inválido.",
   "error_write_protected": "La tarjeta está protegida contra escritura. Revisa el interruptor de bloqueo del adaptador SD.",
-  "error_device_busy": "La tarjeta está en uso por otro programa. Cierra cualquier ventana que la muestre (y ejecuta como administrador) e inténtalo de nuevo.",
+  "error_device_busy": "Se denegó el acceso a la tarjeta. Cierra las aplicaciones que la usan y revisa el bloqueo del adaptador y los permisos.",
   "error_card_in_use": "Cierra lo que esté usando la tarjeta (gestor de archivos, terminal) e inténtalo de nuevo. No se grabó nada.",
-  "error_media": "Error de medio al acceder a la tarjeta. Puede estar fallando — prueba otra tarjeta SD.",
+  "error_media": "Falló la escritura en la tarjeta. Comprueba la conexión y prueba otro puerto USB. Si persiste, prueba otro lector o tarjeta.",
   "error_open_device": "No se pudo abrir el dispositivo de la tarjeta SD.",
   "overlay_sd": "Tarjeta SD",
   "overlay_no_sd": "Inserta una tarjeta SD con ArcherOS",
@@ -115,5 +116,5 @@
   "overlay_not_needed": "no hace falta (extlinux.conf ajustado para esta consola)",
   "done_aislpc": "¡Tarjeta SD lista! Insértala en tu {console} y enciéndela.",
   "error_no_image_aislpc": "La última versión aún no tiene imagen para las consolas AISLPC. Usa \"Seleccionar archivo\" con una imagen AISLPC local (...-aislpc.img.gz).",
-  "error_no_board_config": "Esta imagen no tiene la configuración de pantalla de la consola elegida. Usa la imagen AISLPC (...-aislpc.img.gz)."
+  "error_no_board_config": "Falta la configuración de arranque o el DTB de la consola, o son incorrectos. Revisa el modelo y usa una imagen compatible actualizada."
 }

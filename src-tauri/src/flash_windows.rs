@@ -152,7 +152,7 @@ impl Drop for AlignedBuffer {
 }
 
 const CHUNK_BYTES: usize = 4 * 1024 * 1024; // multiple of the 4 KiB sector alignment
-const SECTOR: u64 = 4096;
+const SECTOR: u64 = crate::windows_write::ALIGNMENT as u64;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -392,11 +392,57 @@ fn classify_open_error(err: u32, device: &str) -> String {
     }
 }
 
-fn classify_write_error(err: u32) -> String {
-    match err {
-        ERROR_WRITE_PROTECT => "err:write_protected (lock switch)".to_string(),
-        ERROR_ACCESS_DENIED => "err:device_busy (write access denied)".to_string(),
-        _ => format!("err:media (write win {})", err),
+struct Writer<'a> {
+    dev: &'a OwnedHandle,
+    diag: &'a mut DiagLog,
+}
+
+impl crate::windows_write::Disk for Writer<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize, u32> {
+        let mut wrote = 0;
+        // SAFETY: synchronous handle, sector-aligned slice and valid output.
+        let ok = unsafe {
+            WriteFile(self.dev.0, data.as_ptr(), data.len() as u32, &mut wrote, std::ptr::null_mut())
+        };
+        if ok == 0 {
+            return Err(unsafe { GetLastError() });
+        }
+        Ok(wrote as usize)
+    }
+
+    fn seek(&mut self, offset: u64) -> Result<(), u32> {
+        // SAFETY: the validated image fits a positive i64 disk capacity.
+        if unsafe { SetFilePointerEx(self.dev.0, offset as i64, std::ptr::null_mut(), FILE_BEGIN) } == 0 {
+            return Err(unsafe { GetLastError() });
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), u32> {
+        // SAFETY: the handle remains open throughout the write pass.
+        if unsafe { FlushFileBuffers(self.dev.0) } == 0 {
+            return Err(unsafe { GetLastError() });
+        }
+        Ok(())
+    }
+
+    fn media_count(&self) -> Option<u32> {
+        const IOCTL_STORAGE_CHECK_VERIFY: u32 = 0x002d_4800;
+        let mut count = 0u32;
+        let mut size = 0;
+        // SAFETY: the optional media change count is a single ULONG.
+        let ok = unsafe {
+            DeviceIoControl(self.dev.0, IOCTL_STORAGE_CHECK_VERIFY, std::ptr::null_mut(), 0,
+                (&mut count as *mut u32).cast(), 4, &mut size, std::ptr::null_mut())
+        };
+        (ok != 0 && size == 4).then_some(count)
+    }
+
+    fn retry(&mut self, offset: u64, error: u32, attempt: u8) {
+        self.diag.push_str(&format!(
+            "write win {error} at offset {offset}, retry {attempt} pending media check\n"
+        ));
+        std::thread::sleep(std::time::Duration::from_millis(250 * u64::from(attempt)));
     }
 }
 
@@ -449,10 +495,10 @@ pub fn write_image(
     let volume_locks = lock_and_dismount_volumes(disk, diag);
 
     write_progress(progress_path, "STAGE:writing");
-    let write_hash = match write_pass(device, &mut image.file, image_size, progress_path) {
-        Ok(h) => {
+    let (write_hash, retried) = match write_pass(device, &mut image.file, image_size, progress_path, diag) {
+        Ok((h, retried)) => {
             diag.push_str(&format!("write pass done, sha256 {}\n", h));
-            h
+            (h, retried)
         }
         Err(e) => {
             diag.push_str(&format!("write pass failed: {}\n", e));
@@ -460,7 +506,10 @@ pub fn write_image(
         }
     };
 
-    if verify {
+    if retried && !verify {
+        diag.push_str("verification required after a write retry\n");
+    }
+    if verify || retried {
         write_progress(progress_path, "STAGE:verifying:0");
         let read_hash = match verify_pass(device, image_size, progress_path) {
             Ok(h) => h,
@@ -496,7 +545,9 @@ fn write_pass(
     image: &mut File,
     image_size: u64,
     progress_path: &str,
-) -> Result<String, String> {
+    diag: &mut DiagLog,
+) -> Result<(String, bool), String> {
+    use crate::windows_write::Session;
     let dev = open_handle(
         device,
         GENERIC_READ | GENERIC_WRITE,
@@ -513,6 +564,8 @@ fn write_pass(
     ioctl(dev.0, FSCTL_ALLOW_EXTENDED_DASD_IO);
     ioctl(dev.0, FSCTL_LOCK_VOLUME);
 
+    let mut writer = Writer { dev: &dev, diag };
+    let mut session = Session::new(&writer);
     let mut aligned = AlignedBuffer::new(CHUNK_BYTES);
     let buf = aligned.as_mut_slice();
     let mut hasher = Sha256::new();
@@ -547,68 +600,15 @@ fn write_pass(
             buf[..aligned_size].fill(0);
         }
 
-        let mut off = 0usize;
-        while off < aligned_size {
-            let mut wrote: u32 = 0;
-            // SAFETY: dev is a valid handle; buf[off..aligned_size] is valid
-            // for the given length; wrote is a valid out pointer.
-            let ok = unsafe {
-                WriteFile(
-                    dev.0,
-                    buf[off..].as_ptr(),
-                    (aligned_size - off) as u32,
-                    &mut wrote,
-                    std::ptr::null_mut(),
-                ) != 0
-            };
-            if !ok {
-                // SAFETY: no intervening calls since WriteFile failed.
-                return Err(classify_write_error(unsafe { GetLastError() }));
-            }
-            if wrote == 0 {
-                return Err("err:media (write returned 0 bytes — card removed?)".to_string());
-            }
-            off += wrote as usize;
-        }
+        session.chunk(&mut writer, written, &buf[..aligned_size])?;
 
         written += filled as u64;
         write_progress(progress_path, &written.to_string());
     }
 
-    // SAFETY: dev is a valid handle.
-    unsafe { FlushFileBuffers(dev.0) };
-    if head_size > 0 {
-        // SAFETY: dev is valid; null new-pointer is allowed.
-        if unsafe { SetFilePointerEx(dev.0, 0, std::ptr::null_mut(), FILE_BEGIN) } == 0 {
-            // SAFETY: no intervening calls since SetFilePointerEx failed.
-            return Err(classify_write_error(unsafe { GetLastError() }));
-        }
-        write_all(&dev, &head.as_mut_slice()[..head_size])?;
-        // SAFETY: dev is a valid handle.
-        unsafe { FlushFileBuffers(dev.0) };
-    }
+    session.finish(&mut writer, written, &head.as_mut_slice()[..head_size])?;
     eprintln!("  wrote {} bytes", written);
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn write_all(dev: &OwnedHandle, data: &[u8]) -> Result<(), String> {
-    let mut off = 0usize;
-    while off < data.len() {
-        let mut wrote: u32 = 0;
-        // SAFETY: dev is a valid handle; data[off..] is valid for its length.
-        let ok = unsafe {
-            WriteFile(dev.0, data[off..].as_ptr(), (data.len() - off) as u32, &mut wrote, std::ptr::null_mut()) != 0
-        };
-        if !ok {
-            // SAFETY: no intervening calls since WriteFile failed.
-            return Err(classify_write_error(unsafe { GetLastError() }));
-        }
-        if wrote == 0 {
-            return Err("err:media (write returned 0 bytes — card removed?)".to_string());
-        }
-        off += wrote as usize;
-    }
-    Ok(())
+    Ok((format!("{:x}", hasher.finalize()), session.retries > 0))
 }
 
 /// After a failed verify, which parts of the card differ from the image, for
@@ -696,7 +696,7 @@ fn verify_pass(device: &str, image_size: u64, progress_path: &str) -> Result<Str
         };
         if !ok {
             // SAFETY: no intervening calls since ReadFile failed.
-            return Err(format!("err:media (read win {})", unsafe { GetLastError() }));
+            return Err(format!("err:verify_read (read win {}, offset {})", unsafe { GetLastError() }, read_so_far));
         }
         if got == 0 {
             break;
@@ -714,7 +714,7 @@ fn verify_pass(device: &str, image_size: u64, progress_path: &str) -> Result<Str
 
     if read_so_far != image_size {
         return Err(format!(
-            "err:media (short read {} of {} bytes)",
+            "err:verify_read (short read {} of {} bytes)",
             read_so_far, image_size
         ));
     }
@@ -790,6 +790,9 @@ fn flash_core_windows(
         "device: {}\nimage: {}\nverify: {}\n", device, image_path, verify
     ));
 
+    // Validate the selected board on the pinned source before unmounting,
+    // disabling automount or writing any part of the target.
+    crate::windows_boot::check(&mut image.file, variant)?;
     let image_size = image.size;
 
     // Step 2: Raw write via the native writer (ported from rpi-imager). The

@@ -234,58 +234,77 @@ fn flash_core_linux(
         let stderr = String::from_utf8_lossy(&output.stderr);
         eprintln!("[flash] script exit code: {:?}", output.status.code());
         eprintln!("[flash] stderr: {}", stderr);
-        if stderr.contains("dismissed") || stderr.contains("Not authorized") {
-            return Err("cancelled".into());
-        }
-        // Pass errors through so frontend shows the real cause.
-        // The bash preamble dumps diagnostic lines before any failure
-        // marker, so we search line-by-line rather than expecting
-        // a clean prefix on the whole stderr buffer.
-        let stderr = stderr.trim();
-        for line in stderr.lines() {
-            let l = line.trim();
-            // Busy card: nothing was written, the user only has to close
-            // whatever holds it. Checked first, it is the actionable cause.
-            if let Some(rest) = l.strip_prefix("card in use:") {
-                return Err(format!("err:card_in_use {}", rest.trim()));
-            }
-            if let Some(rest) = l.strip_prefix("dd failed:") {
-                return Err(format!("dd error: {}", rest.trim()));
-            }
-            if let Some(rest) = l.strip_prefix("Script error at line") {
-                return Err(format!("dd error: script aborted at line{}", rest));
-            }
-        }
-        if stderr.contains("Verification failed") {
-            // Extract expected vs got hashes if the script printed them
-            // so the UI can show a precise message rather than the
-            // generic "flash failed" label.
-            let mut detail = String::new();
-            for line in stderr.lines() {
-                if line.contains("expected") || line.contains("got") {
-                    if !detail.is_empty() { detail.push('\n'); }
-                    detail.push_str(line.trim());
-                }
-            }
-            if detail.is_empty() {
-                return Err("verify_failed".into());
-            }
-            return Err(format!("verify_failed: {}", detail));
-        }
-        // Last-resort: include the last 4 stderr lines in the message
-        // so the UI shows something actionable instead of an opaque
-        // "flash failed" path. The catch-all translation in main.js
-        // maps "flash failed" to the generic "write-protected?" copy,
-        // which is misleading when the real cause is e.g. "no space".
-        let tail: Vec<&str> = stderr.lines().rev().take(4).collect();
-        let tail_str = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
-        return Err(format!("Flash failed: {}", tail_str));
+        return Err(helper_error(&stderr));
     }
 
     emit_progress(app, 95.0, "syncing");
     emit_progress(app, 100.0, "done");
 
     Ok(())
+}
+
+fn helper_error(stderr: &str) -> String {
+    if stderr.contains("dismissed") || stderr.contains("Not authorized") {
+        return "cancelled".into();
+    }
+    // Pass errors through so frontend shows the real cause.
+    // The bash preamble dumps diagnostic lines before any failure
+    // marker, so we search line-by-line rather than expecting
+    // a clean prefix on the whole stderr buffer.
+    let stderr = stderr.trim();
+    for line in stderr.lines() {
+        let l = line.trim();
+        // Busy card: nothing was written, the user only has to close
+        // whatever holds it. Checked first, it is the actionable cause.
+        if let Some(rest) = l.strip_prefix("card in use:") {
+            return format!("err:card_in_use {}", rest.trim());
+        }
+        // The native helper prints the failing operation and offset before
+        // the wrapper prints its generic "dd failed: ... exit 1" line.
+        if let Some(cause) = l.strip_prefix("flash error: ") {
+            let key = if cause.starts_with("Verifying write failed.") {
+                "verify_failed"
+            } else if cause.starts_with("Error reading from storage.") || cause.starts_with("verify: ") {
+                "err:verify_read"
+            } else if cause.starts_with("device write at offset ") || cause.starts_with("fsync at offset ")
+                || cause.starts_with("final fsync:") {
+                "err:media"
+            } else {
+                return format!("dd error: {cause}");
+            };
+            return format!("{key} ({cause})");
+        }
+        if let Some(rest) = l.strip_prefix("dd failed:") {
+            return format!("dd error: {}", rest.trim());
+        }
+        if let Some(rest) = l.strip_prefix("Script error at line") {
+            return format!("dd error: script aborted at line{}", rest);
+        }
+    }
+    if stderr.contains("Verification failed") {
+        // Extract expected vs got hashes if the script printed them
+        // so the UI can show a precise message rather than the
+        // generic "flash failed" label.
+        let mut detail = String::new();
+        for line in stderr.lines() {
+            if line.contains("expected") || line.contains("got") {
+                if !detail.is_empty() { detail.push('\n'); }
+                detail.push_str(line.trim());
+            }
+        }
+        if detail.is_empty() {
+            return "verify_failed".into();
+        }
+        return format!("verify_failed: {}", detail);
+    }
+    // Last-resort: include the last 4 stderr lines in the message
+    // so the UI shows something actionable instead of an opaque
+    // "flash failed" path. The catch-all translation in main.js
+    // maps "flash failed" to the generic "write-protected?" copy,
+    // which is misleading when the real cause is e.g. "no space".
+    let tail: Vec<&str> = stderr.lines().rev().take(4).collect();
+    let tail_str = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
+    format!("Flash failed: {}", tail_str)
 }
 
 /// Install the panel overlay, the variant marker and, for soysauce, the
