@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Run with node tests/desktop.cjs, playwright-core and Chromium. No physical I/O.
+const { chromium } = require('playwright-core')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+;(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' })
+  try {
+    const p = await browser.newPage({ viewport: { width: 900, height: 600 }, reducedMotion: 'reduce' })
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    p.setDefaultTimeout(3000)
+    await p.route('https://flasher.test/**', (r) =>
+      r.fulfill({ path: path.join(__dirname, '../src', new URL(r.request().url()).pathname) }),
+    )
+    await p.addInitScript(() => {
+      window.jobs = []
+      window.prompts = []
+      window.__TAURI__ = {
+        event: { listen: async () => {} },
+        dialog: {
+          open: async () => window.file,
+          ask: async (text) => {
+            window.prompts.push(text)
+            return !!window.confirmed
+          },
+        },
+        core: {
+          invoke: async (cmd, args) => {
+            switch (cmd) {
+              case 'get_locale':
+                return 'en'
+              case 'get_version':
+                return '1.7.0'
+              case 'check_app_update':
+                return null
+              case 'check_latest_release':
+                throw 'offline'
+              case 'list_disks':
+                return [{ name: 'Card (64 GB)', size_human: '64 GB', device: 'test-1' }]
+              case 'flash_image':
+                window.jobs.push(args)
+                throw 'verify_failed'
+              case 'get_flash_log':
+                return '<b>verbatim</b>'
+              case 'find_archr_sd':
+                return ['card-A', 'card-B']
+              case 'read_overlay':
+                return { has_archr: args.bootPath === 'card-B' }
+              case 'apply_custom_overlay':
+                window.jobs.push(args)
+                return
+              default:
+                throw Error(cmd)
+            }
+          },
+        },
+      }
+    })
+    await p.goto('https://flasher.test/index.html')
+    const action = (id) => p.locator('[data-action="' + id + '"]').first()
+    const click = (id) => action(id).click()
+    await click('flash')
+    await click('rg43h-pro')
+    assert.equal(await p.locator('.unit').getAttribute('data-model'), 'rg43h-pro')
+    await click('next')
+    await p.evaluate(() => (window.file = '/tmp/ArcherOS-clone.img.gz'))
+    await click('local')
+    assert.equal(await action('local').getAttribute('aria-pressed'), 'false')
+    assert.match(await p.locator('.note').last().innerText(), /RG43H PRO/)
+    await p.evaluate(() => (window.file = '/tmp/ArcherOS-aislpc.img.gz'))
+    await click('local')
+    await click('next')
+    assert(await action('next').isDisabled())
+    await click('disk-0')
+    await click('next')
+    await click('write')
+    assert.deepEqual(await p.evaluate(() => window.jobs), [])
+    assert.match(await p.evaluate(() => window.prompts[0]), /test-1/)
+    await p.evaluate(() => (window.confirmed = true))
+    await click('write')
+    assert.deepEqual(await p.evaluate(() => window.jobs), [
+      {
+        device: 'test-1',
+        imagePath: '/tmp/ArcherOS-aislpc.img.gz',
+        overlayPath: '',
+        variant: 'rg43h-pro',
+        verify: true,
+      },
+    ])
+    await click('report')
+    assert.match(await p.locator('dialog pre').textContent(), /<b>verbatim<\/b>/)
+    await click('close')
+    await click('refresh')
+    assert(await action('next').isDisabled())
+    await click('back')
+    await click('back')
+    await click('back')
+    await click('screen')
+    await p.evaluate(() => (window.file = '/tmp/mipi-panel.dtbo'))
+    await click('panel')
+    await click('boot-0')
+    assert(await action('apply').isDisabled())
+    await click('boot-1')
+    await click('apply')
+    assert.deepEqual(await p.evaluate(() => window.jobs[1]), {
+      bootPath: 'card-B',
+      dtboPath: '/tmp/mipi-panel.dtbo',
+    })
+    assert.deepEqual(errors, [])
+    console.log('Desktop wizard OK')
+  } finally {
+    await browser.close()
+  }
+})()
