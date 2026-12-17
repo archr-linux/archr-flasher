@@ -1,6 +1,6 @@
 # Android debug pilot
 
-This Tauri 2 project uses the desktop release lookup, console rules, MBR validation and patched FAT implementation. It targets Android 8.0 or later. Its only writable target is a private cache file in debug builds or when built with the explicit `android-pilot` feature. The USB Host plugin can request access to mass-storage readers and inspect each supported interface and logical unit. It reports capacity and counts non-empty entries in the first sector's MBR table. It never issues a block write to USB. Do not distribute this build as a working hardware flasher.
+This Tauri 2 project uses the desktop release lookup, console rules, MBR validation and patched FAT implementation. It targets Android 8.0 or later. Debug builds and the explicit `android-pilot` feature provide a virtual card in private cache. Physical flashing requires the separate `android-usb` feature. The USB Host plugin can request access to mass-storage readers and inspect each supported interface and logical unit. It reports capacity and counts non-empty entries in the first sector's MBR table. USB is read-only by default. Hardware writing is experimental and needs device testing.
 
 ## Build
 
@@ -22,6 +22,16 @@ CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s \
 
 The optimized build needs `android-pilot` to expose the same fixture and simulator as debug. The feature grants no hardware write access. Use the arm64 release APK under `app/build/outputs/apk/`. Align it with `zipalign -P 16` before signing with `apksigner` and the local Android debug key. Check the APK with `apksigner verify --verbose --print-certs`. The certificate fingerprint must match the universal debug build. Run `aapt dump badging` and verify that only `arm64-v8a` is listed.
 
+## Opt-in USB test
+
+Build the same compact APK with `--features android-pilot,android-usb`. Use a spare microSD. The USB writer erases data. Select a real image, choose the physical slot and check the reader, slot and capacity on the confirmation screen. A separate checkbox is required. Panel-only operations and the fixture stay on the simulator.
+
+The scan records the USB identity, LUN, capacity and SHA-256 of sector zero behind a single-use token. The writer reclaims the same interface after image preparation and rechecks geometry and sector zero before writing. Two cards with identical geometry and sector zero can still look alike. Never swap cards between scanning and writing.
+
+The transport uses Android's claimed USB file descriptor on a blocking worker. Only Bulk-Only SCSI targets with 512-byte sectors and READ CAPACITY(10) geometry are writable. The 0xffffffff sentinel is rejected. The writer sends up to 128 KiB per WRITE(10), checks command status, requests cache synchronization and rereads the complete prepared image for SHA-256 verification. A reader reporting unsupported cache synchronization still needs a matching readback. Each bulk transfer has a five-second timeout. Cancellation stops between commands. A partial card is unusable until flashed again. Every retry needs a new selection and confirmation.
+
+Run `cargo test --manifest-path src-tauri/Cargo.toml --lib usb_` for simulated transport tests. For a full release test, set ARCHR_ORIGINAL_GZ to an Original .img.gz in a writable directory and run the same command with `usb_original_release_round_trip -- --ignored --nocapture` in place of `usb_`. Allow RAM for the raw image. With Chromium and playwright-core installed, run `node tests/android-usb.cjs` for the confirmation flow.
+
 ## Test
 
 1. Select **Flash card**, **R36S Original**, **Use test image**, skip the overlay and select **Virtual card**. Confirm, cancel during writing and retry. Confirm that the verification pass finishes. The 16 MiB fixture has a real MBR and FAT, with no bootable OS.
@@ -29,4 +39,4 @@ The optimized build needs `android-pilot` to expose the same fixture and simulat
 3. Repeat with an AISLPC model. The display step should be skipped. A local .img, .img.gz or .img.xz needs space for the private copy, the staged boot prefix and the virtual output. Downloaded images require a published SHA-256. A partial transfer can resume only with a matching hash, range and total.
 4. Connect an OTG reader on the reader screen, grant permission, check every slot and compare capacity with the card. Disconnect and reconnect. If the reader stays connected during a card swap, tap **Refresh**. The test button always targets the virtual card.
 
-Keep the app in the foreground. Checkpoints in the app cache are best effort and can be evicted by Android. The app compares the entire previously written prefix before continuing. Choosing another source creates a fresh operation. Background service, physical writing, hardware reconnect recovery and release signing remain outside this pilot.
+Keep the app in the foreground. Checkpoints in the app cache are best effort and can be evicted by Android. The app compares the entire previously written prefix before continuing. Choosing another source creates a fresh operation. Resume applies only to the virtual card. Background service, hardware reconnect recovery and release signing remain outside this pilot.

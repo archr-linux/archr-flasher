@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Wry, plugin::PluginHandle};
 
 struct Android(PluginHandle<Wry>);
 const PILOT: bool = cfg!(any(debug_assertions, feature = "android-pilot"));
+const USB: bool = cfg!(feature = "android-usb");
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 fn poll() -> Result<(), String> {
@@ -56,7 +57,11 @@ async fn native(app: AppHandle, action: String, arg: String) -> Result<Value, St
             }
             let root = cache(&app)?;
             tauri::async_runtime::spawn_blocking(move || {
-                call(&app, &action, json!({"arg":arg,"root":root,"pilot":PILOT}))
+                call(
+                    &app,
+                    &action,
+                    json!({"arg":arg,"root":root,"pilot":PILOT,"usb":USB}),
+                )
             })
             .await
             .map_err(|e| e.to_string())?
@@ -84,6 +89,8 @@ fn progress(app: &AppHandle, stage: u8, n: u64, total: u64) {
 #[derive(Clone, serde::Deserialize)]
 struct Request {
     card: String,
+    #[serde(default)]
+    confirmed: bool,
     digest: Option<String>,
     console: String,
     source: String,
@@ -238,8 +245,7 @@ fn demo(root: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-// The pilot has one writable backend. No device pathname crosses IPC.
-// A USB hardware report cannot be substituted for the private simulator.
+// Keep the private simulator and its checkpoints isolated from hardware.
 fn simulate(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<(), String> {
     if !PILOT || req.card != "sim" {
         return Err("readonly".into());
@@ -325,9 +331,46 @@ fn simulate(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<
     Ok(())
 }
 
+fn physical(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<(), String> {
+    progress(app, 1, 0, 1);
+    let panel = root.join("selected.dtbo");
+    let mut prepared = prepare(
+        path,
+        if req.panel { &panel } else { Path::new("") },
+        &req.console,
+        u32::MAX as u64 * 512,
+        fs2::available_space(root).map_err(io_error)?,
+        poll,
+    )?;
+    let size = prepared.size;
+    let mut stream = prepared.stream()?;
+    poll()?;
+    let report = call(app, "openCard", json!({"token":req.card})).map_err(|e| {
+        if e.contains("replaced") {
+            "replaced"
+        } else {
+            "detached"
+        }
+    })?;
+    let mut io: connection::Connection =
+        serde_json::from_value(report.clone()).map_err(|_| "detached")?;
+    let target: usb::Target = serde_json::from_value(report).map_err(|_| "detached")?;
+    let mut last = std::time::Instant::now();
+    usb::flash(&mut io, &target, &mut stream, size, |stage, n| {
+        poll()?;
+        if n == 0 || n == size || last.elapsed().as_millis() >= 200 {
+            progress(app, stage, n, size);
+            last = std::time::Instant::now();
+        }
+        Ok(())
+    })
+}
+
 async fn job(app: &AppHandle, req: &Request) -> Result<(), String> {
     let root = cache(app)?;
-    if !PILOT || req.card != "sim" {
+    if req.card != "sim" {
+        usb::authorize(USB, req.confirmed, req.verify, &req.source, req.only_panel)?;
+    } else if !PILOT {
         return Err("readonly".into());
     }
     let path = match req.source.as_str() {
@@ -342,9 +385,15 @@ async fn job(app: &AppHandle, req: &Request) -> Result<(), String> {
     let handle = app.clone();
     let input = path.clone();
     let request = req.clone();
-    tauri::async_runtime::spawn_blocking(move || simulate(&handle, &request, &root, &input))
-        .await
-        .map_err(|e| e.to_string())??;
+    tauri::async_runtime::spawn_blocking(move || {
+        if request.card == "sim" {
+            simulate(&handle, &request, &root, &input)
+        } else {
+            physical(&handle, &request, &root, &input)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     if !req.only_panel {
         let _ = fs::remove_file(path);
     }

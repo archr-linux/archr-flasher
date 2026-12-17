@@ -288,3 +288,10 @@ fn change_panel(card: &mut File, panel: &Path) -> Result<(), String> {
 }
 #[cfg(target_os = "android")]
 pub(crate) mod android;
+
+mod usb;
+#[cfg(test)]
+mod usb_tests;
+
+#[cfg(target_os = "android")]
+mod connection;

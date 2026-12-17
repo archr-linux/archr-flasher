@@ -20,6 +20,8 @@ import me.jahnen.libaums.core.driver.BlockDeviceDriverFactory
 import me.jahnen.libaums.core.usb.UsbCommunicationFactory
 import java.io.File
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.Executors
 
 private typealias Report = Map<String, Any>
@@ -28,6 +30,12 @@ private typealias Report = Map<String, Any>
 class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
     private val worker = Executors.newSingleThreadExecutor()
     private val manager = activity.getSystemService(UsbManager::class.java)
+    // Opaque scan IDs expire at the next scan or first use. Keep device
+    // metadata, sector fingerprint and the actual descriptor out of WebView.
+    private data class Selection(val device: UsbDevice, val intf: Int, val lun: Int,
+                                 val capacity: Long, val fingerprint: String)
+    private val selections = mutableMapOf<String, Selection>()
+    private var active: Pair<UsbDeviceConnection, UsbInterface>? = null
     private val network = activity.getSystemService(ConnectivityManager::class.java)
 
     private fun interfaces(device: UsbDevice) =
@@ -49,7 +57,7 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // Probe only on request. Never keep a handle open while the user chooses a slot.
-    private fun probe(device: UsbDevice, intf: UsbInterface, base: Report): List<Report> {
+    private fun probe(device: UsbDevice, intf: UsbInterface, base: Report, writable: Boolean): List<Report> {
         val endpoints = (0 until intf.endpointCount).map(intf::getEndpoint)
         fun bulk(direction: Int) = endpoints.first {
             it.direction == direction && it.type == UsbConstants.USB_ENDPOINT_XFER_BULK
@@ -73,7 +81,16 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
                     disk.read(0L, sector)
                     val partitions = if (sector.get(510) == 0x55.toByte() && sector.get(511) == 0xaa.toByte())
                         (0..3).count { sector.get(450 + 16 * it).toInt() != 0 } else 0
-                    slot + mapOf("capacity" to (lba + 1) * disk.blockSize, "partitions" to partitions)
+                    val capacity = (lba + 1) * disk.blockSize
+                    val report = slot + mapOf("capacity" to capacity, "partitions" to partitions,
+                        "blocks" to lba + 1, "blockSize" to disk.blockSize)
+                    if (writable && disk.blockSize == 512) {
+                        val token = UUID.randomUUID().toString()
+                        val hash = MessageDigest.getInstance("SHA-256").digest(sector.array())
+                            .joinToString("") { "%02x".format(it.toInt() and 255) }
+                        selections[token] = Selection(device, intf.id, lun, capacity, hash)
+                        report + ("token" to token)
+                    } else report
                 } catch (_: Exception) { slot + ("error" to true) }
             }
         }
@@ -84,20 +101,59 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.getArgs()
         val scan = args.optString("arg") == "scan"
         val pilot = args.optBoolean("pilot")
+        val writable = args.optBoolean("usb")
         worker.execute {
             try {
+                if (active != null) return@execute invoke.reject("busy")
+                if (scan) selections.clear()
                 val rows = devices().flatMap { device ->
                     val permitted = manager.hasPermission(device)
                     val base = mapOf("id" to device.deviceId.toString(),
                         "name" to (device.productName ?: "USB SD"), "granted" to permitted)
                     if (!permitted || !scan) listOf(base)
                     else interfaces(device).flatMap { intf ->
-                        try { probe(device, intf, base) }
+                        try { probe(device, intf, base, writable) }
                         catch (_: Exception) { listOf(base + ("error" to true)) }
                     }
                 }
-                invoke.resolveObject(mapOf("readers" to rows, "demo" to pilot))
+                invoke.resolveObject(mapOf("readers" to rows, "demo" to pilot, "usb" to writable))
             } catch (_: Exception) { invoke.reject("missing") }
+        }
+    }
+
+    // Only called by the Rust job after confirmation and image validation.
+    // The same claimed connection stays open for write and readback.
+    @Command
+    fun openCard(invoke: Invoke) {
+        val token = invoke.getArgs().getString("token")
+        worker.execute {
+            val target = selections.remove(token) ?: return@execute invoke.reject("replaced")
+            selections.clear()
+            var opened: UsbDeviceConnection? = null
+            try {
+                check(active == null)
+                val device = devices().single { it.deviceId == target.device.deviceId &&
+                    it.deviceName == target.device.deviceName && it.vendorId == target.device.vendorId &&
+                    it.productId == target.device.productId && it.productName == target.device.productName }
+                check(manager.hasPermission(device))
+                val intf = interfaces(device).single { it.id == target.intf }
+                val endpoints = (0 until intf.endpointCount).map(intf::getEndpoint)
+                fun endpoint(direction: Int) = endpoints.single {
+                    it.direction == direction && it.type == UsbConstants.USB_ENDPOINT_XFER_BULK
+                }.address
+                val connection = checkNotNull(manager.openDevice(device))
+                opened = connection
+                check(connection.claimInterface(intf, true))
+                val reply = mapOf("fd" to connection.fileDescriptor,
+                    "input" to endpoint(UsbConstants.USB_DIR_IN), "output" to endpoint(UsbConstants.USB_DIR_OUT),
+                    "lun" to target.lun, "capacity" to target.capacity, "fingerprint" to target.fingerprint)
+                active = connection to intf
+                invoke.resolveObject(reply)
+            } catch (_: Exception) {
+                opened?.close()
+                active = null
+                invoke.reject("detached")
+            }
         }
     }
 
@@ -173,9 +229,16 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun end(invoke: Invoke) {
-        network.bindProcessToNetwork(null)
-        activity.runOnUiThread { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-        invoke.resolveObject(true)
+        worker.execute {
+            active?.let { (connection, intf) ->
+                runCatching { connection.releaseInterface(intf) }
+                runCatching { connection.close() }
+                active = null
+            }
+            network.bindProcessToNetwork(null)
+            activity.runOnUiThread { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            invoke.resolveObject(true)
+        }
     }
 
     @Command

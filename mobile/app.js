@@ -31,6 +31,7 @@ const defaults = () => ({
 let state = defaults()
 let page = 0,
   demo = false,
+  usb = false,
   busy = false,
   error = '',
   timer,
@@ -82,20 +83,29 @@ const stages = () =>
     ? [1]
     : [...(state.source === 'latest' ? [0] : []), 1, 2, ...(state.verify ? [3] : [])]
 
+const physical = () => usb && !state.only_panel && state.source !== 'sample'
+const selected = () => physical() && rows.find((d) => d.token && d.token === state.card)
+
 function readers() {
   let html = `<div class="usb">${icon('usb')}</div>`
-  html += rows.length ? box(t('found') + ' · ' + t('readonly'), 'okb') : box(t('none'))
+  html += rows.length ? box(physical() ? t('found') : t('found') + ' · ' + t('readonly'), 'okb') : box(t('none'))
   for (const device of rows) {
-    if (!device.granted) html += card('grant-' + Number(device.id), device.name, t('grant'))
+    if (!device.granted) html += card('grant-' + Number(device.id), device.name, t(usb ? 'access' : 'grant'))
     else if (device.error)
       html += box([device.name, device.slot, t('missing')].filter(Boolean).join(' · '), 'warn')
-    else
-      html +=
-        row('reader', device.name) +
+    else if (physical() && device.token) {
+      html += card('usb-' + device.token, device.name, device.slot + ' · ' + gb(device.capacity),
+        device.token === state.card)
+    } else html += row('reader', device.name) +
         '<div class="note">' +
         escape(device.slot || 'USB') +
         '</div>' +
-        (device.capacity ? row('card', gb(device.capacity)) + row('partitions', device.partitions) : '…')
+        (device.capacity ? row('card', gb(device.capacity)) : '…')
+    if (device.capacity) {
+      html += row('partitions', device.partitions)
+      if (device.blocks) html += box(device.blocks + ' × ' + device.blockSize + ' B')
+      if (physical() && !device.token) html += box(t('readonly'), 'warn')
+    }
   }
   return (
     html +
@@ -107,13 +117,14 @@ function readers() {
 function render() {
   let html = '',
     footer = button('back', t('back'))
+  const disk = selected()
   let enabled = true
   switch (page) {
     case 0:
       html =
         card('flash', t('flash'), t('install'), true, icon('flash')) +
         card('screen', t('screen'), t('update'), false, icon('screen')) +
-        box(t('intro'), 'okb bottom')
+        box(t(usb ? 'usbIntro' : 'intro'), 'okb bottom')
       footer =
         `<select class="btn ghost" aria-label="${t('language')}">` +
         Object.entries(languages)
@@ -161,24 +172,27 @@ function render() {
       break
     case 4:
       html = readers()
-      enabled = demo && state.card === 'sim'
+      enabled = !!disk || (demo && state.card === 'sim')
       break
     case 5:
       html =
         (state.only_panel ? '' : row('model', consoles[state.console][0]) + row('image', sourceName())) +
         (ais() ? '' : row('display', panel() ? state.file : t('skip'))) +
-        row('card', '32 GB · ' + t('sim')) +
+        (disk
+          ? row('reader', disk.name) + row('card', disk.slot + ' · ' + gb(disk.capacity)) +
+            box(t('eraseUsb'), 'warn') + check('confirmed', 'acceptUsb')
+          : row('card', '32 GB · ' + t('sim')) +
         (state.only_panel
           ? box(t('update'), 'okb bottom')
-          : check('verify', 'verifyOption') + box(t('erase'), 'warn bottom'))
-      footer += button('write', t(state.only_panel ? 'screen' : 'write'), 'red')
+          : check('verify', 'verifyOption') + box(t('erase'), 'warn bottom')))
+      footer += button('write', t(state.only_panel ? 'screen' : 'write'), 'red', !!disk && !state.confirmed)
       break
     case 6: {
       const { stage, done, total } = progress
       const pct = total ? Math.floor((done / total) * 100) : 0
       const speed = (done - firstByte) / 1e3 / Math.max(1, performance.now() - started)
       const stats =
-        speed > 0 ? `${speed.toFixed(1)} MB/s · ~${Math.ceil((total - done) / 1e6 / speed)} s` : t('sim')
+        speed > 0 ? `${speed.toFixed(1)} MB/s · ~${Math.ceil((total - done) / 1e6 / speed)} s` : disk ? disk.name : t('sim')
       html =
         box(total > 1 ? pct + '%' : '…', 'pct') +
         `<div class="pb"><i style="width:${pct}%"></i></div>` +
@@ -195,10 +209,10 @@ function render() {
     }
     case 7:
       html =
-        `<div class="center">${error ? '' : icon('ready')}<strong>${t(!error ? 'ready' : error === 'cancel' ? 'cancel' : 'error')}</strong>` +
-        box(t(error === 'cancel' ? 'paused' : !error ? 'untouched' : error), error ? 'warn' : 'note') +
-        '</div>'
-      footer = error
+        `<div class="center">${error ? '' : icon('ready')}<strong>${t(!error ? (disk ? 'usbReady' : 'ready') : error === 'cancel' ? 'cancel' : 'error')}</strong>` +
+        box(t(disk ? (error || 'usbDone') : error === 'cancel' ? 'paused' : !error ? 'untouched' : error), error ? 'warn' : 'note') +
+        (disk && error ? box(t('partial'), 'warn') : '') + '</div>'
+      footer = disk && error ? button('home', t('back')) : error
         ? button('home', t('back')) + button('retry', t('retry'), 'pri')
         : button('home', t('again')) + button('finish', t('finish'), 'pri')
       break
@@ -234,6 +248,7 @@ async function scan(force = false) {
     if (force || signature !== key) {
       const report = await native('readers', 'scan')
       if (id !== scanId || page !== 4) return
+      if (state.card !== 'sim') state.card = null
       rows = report.readers
       demo = report.demo
       signature = key
@@ -242,6 +257,8 @@ async function scan(force = false) {
     }
   } catch {
     if (page === 4) {
+      rows = []
+      signature = ''
       error = 'missing'
       render()
     }
@@ -274,6 +291,8 @@ function go(n) {
   }
   if (n === 2 && !release) previewRelease()
   if (n === 4) {
+    state.confirmed = false
+    state.card = null
     rows = []
     signature = ''
     scan(true)
@@ -290,6 +309,8 @@ function reason(e) {
   const message = String(e)
   return (
     [
+      'detached',
+      'replaced',
       'dismissed',
       'space',
       'overlay',
@@ -309,6 +330,7 @@ function reason(e) {
   )
 }
 async function write() {
+  if (state.card !== 'sim' && (!selected() || !state.confirmed)) return
   progress = { stage: stages()[0], done: 0, total: 0 }
   started = performance.now()
   firstByte = 0
@@ -316,7 +338,8 @@ async function write() {
   try {
     const { card, console, source, only_panel, verify, wifi, digest } = state
     await invoke('start', {
-      request: { card, console, source, only_panel, verify, wifi, digest, panel: panel() },
+      request: { card, console, source, only_panel, verify, wifi, digest, panel: panel(),
+        confirmed: !!state.confirmed },
     })
   } catch (e) {
     error = reason(e)
@@ -390,6 +413,11 @@ main.onclick = async (event) => {
     }
     if (action === 'latest' || action === 'sample') state.source = action
     if (action === 'sim') state.card = 'sim'
+    if (action.startsWith('usb-') && physical()) {
+      state.card = action.slice(4)
+      state.verify = true
+      state.confirmed = false
+    }
     if (Object.hasOwn(consoles, action)) {
       state.console = action
       state.digest = null
@@ -412,7 +440,9 @@ async function init() {
     progress = payload
     render()
   })
-  demo = (await native('readers')).demo
+  const status = await native('readers')
+  demo = status.demo
+  usb = status.usb
   render()
 }
 init().catch((e) => {
