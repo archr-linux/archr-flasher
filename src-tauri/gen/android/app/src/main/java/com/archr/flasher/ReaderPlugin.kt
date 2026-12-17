@@ -81,7 +81,9 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun readers(invoke: Invoke) {
-        val scan = invoke.getArgs().optString("arg") == "scan"
+        val args = invoke.getArgs()
+        val scan = args.optString("arg") == "scan"
+        val pilot = args.optBoolean("pilot")
         worker.execute {
             try {
                 val rows = devices().flatMap { device ->
@@ -94,7 +96,7 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
                         catch (_: Exception) { listOf(base + ("error" to true)) }
                     }
                 }
-                invoke.resolveObject(mapOf("readers" to rows, "demo" to BuildConfig.DEBUG))
+                invoke.resolveObject(mapOf("readers" to rows, "demo" to pilot))
             } catch (_: Exception) { invoke.reject("missing") }
         }
     }

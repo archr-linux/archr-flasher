@@ -10,6 +10,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, Wry, plugin::PluginHandle};
 
 struct Android(PluginHandle<Wry>);
+const PILOT: bool = cfg!(any(debug_assertions, feature = "android-pilot"));
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 fn poll() -> Result<(), String> {
@@ -42,7 +43,7 @@ async fn native(app: AppHandle, action: String, arg: String) -> Result<Value, St
             CANCEL.store(true, Ordering::Release);
             Ok(Value::Null)
         }
-        "restart" if cfg!(debug_assertions) && !ACTIVE.load(Ordering::Acquire) => {
+        "restart" if PILOT && !ACTIVE.load(Ordering::Acquire) => {
             let marker = cache(&app)?.join("resume.json");
             if marker.exists() {
                 fs::remove_file(marker).map_err(io_error)?;
@@ -55,7 +56,7 @@ async fn native(app: AppHandle, action: String, arg: String) -> Result<Value, St
             }
             let root = cache(&app)?;
             tauri::async_runtime::spawn_blocking(move || {
-                call(&app, &action, json!({"arg":arg,"root":root}))
+                call(&app, &action, json!({"arg":arg,"root":root,"pilot":PILOT}))
             })
             .await
             .map_err(|e| e.to_string())?
@@ -201,7 +202,7 @@ async fn download(app: &AppHandle, req: &Request, root: &Path) -> Result<PathBuf
     Ok(path)
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "android-pilot"))]
 fn demo(root: &Path) -> Result<PathBuf, String> {
     let path = root.join("sample.img");
     space(
@@ -240,7 +241,7 @@ fn demo(root: &Path) -> Result<PathBuf, String> {
 // The pilot has one writable backend. No device pathname crosses IPC.
 // A USB hardware report cannot be substituted for the private simulator.
 fn simulate(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<(), String> {
-    if !cfg!(debug_assertions) || req.card != "sim" {
+    if !PILOT || req.card != "sim" {
         return Err("readonly".into());
     }
     let card_path = root.join("simulated.card");
@@ -326,12 +327,12 @@ fn simulate(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<
 
 async fn job(app: &AppHandle, req: &Request) -> Result<(), String> {
     let root = cache(app)?;
-    if !cfg!(debug_assertions) || req.card != "sim" {
+    if !PILOT || req.card != "sim" {
         return Err("readonly".into());
     }
     let path = match req.source.as_str() {
         _ if req.only_panel => PathBuf::new(),
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "android-pilot"))]
         "sample" => demo(&root)?,
         "latest" => download(app, req, &root).await?,
         "gz" | "xz" | "img" => root.join(format!("selected.{}", req.source)),
