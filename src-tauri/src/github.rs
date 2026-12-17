@@ -42,6 +42,15 @@ struct GithubAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+    digest: Option<String>,
+}
+
+impl GithubAsset {
+    fn sha256(&self) -> Option<String> {
+        let hash = self.digest.as_deref()?.strip_prefix("sha256:")?;
+        (hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit()))
+            .then(|| hash.to_ascii_lowercase())
+    }
 }
 
 pub async fn get_latest_release(variant: &str) -> Result<ReleaseInfo, String> {
@@ -98,7 +107,9 @@ pub async fn get_latest_release(variant: &str) -> Result<ReleaseInfo, String> {
         image_name: asset.name.clone(),
         download_url: asset.browser_download_url.clone(),
         size_bytes: asset.size,
-        expected_sha256,
+        // Some releases publish a single SHA256SUMS instead of per-image
+        // sidecars. The release API also carries each asset's digest.
+        expected_sha256: expected_sha256.or_else(|| asset.sha256()),
     })
 }
 
@@ -277,4 +288,29 @@ pub async fn download_image(
         .map_err(|e| format!("Cannot finalize download: {}", e))?;
 
     Ok((dest, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_complete_sha256_asset_digests() {
+        let hex = "0123456789abcdef".repeat(4);
+        let parse = |digest: &str| {
+            let asset: GithubAsset = serde_json::from_value(serde_json::json!({
+                "name":"image.img.gz", "size":123, "browser_download_url":"https://example.org/image",
+                "digest":digest
+            })).unwrap();
+            asset.sha256()
+        };
+        assert_eq!(parse(&format!("sha256:{hex}")), Some(hex.clone()));
+        for invalid in [
+            format!("md5:{hex}"),
+            "sha256:abc".to_string(),
+            format!("sha256:{}", "z".repeat(64)),
+        ] {
+            assert_eq!(parse(&invalid), None);
+        }
+    }
 }

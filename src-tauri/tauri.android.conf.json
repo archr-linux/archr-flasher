@@ -1,0 +1,9 @@
+{
+  "productName": "ArcherOS Flasher",
+  "build": { "frontendDist": "../mobile" },
+  "app": {
+    "security": { "csp": "default-src 'self' asset:; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'" },
+    "windows": [{ "title": "ArcherOS Flasher" }]
+  },
+  "bundle": { "android": { "minSdkVersion": 26 }, "createUpdaterArtifacts": false }
+}

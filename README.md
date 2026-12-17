@@ -189,7 +189,7 @@ The app ships a built-in FDT binary builder, a minimal FAT32 reader, and a DTBâ†
 
 Copyright (C) 2026-present [Arch R](https://github.com/archr-linux/Arch-R)
 
-Licensed under the terms of the [GNU GPL Version 2](https://choosealicense.com/licenses/gpl-2.0/).
+Licensed under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`). Third-party components retain their own notices, including [fatfs](src-tauri/vendor/fatfs/LICENSE.txt).
 
 ## Credits
 

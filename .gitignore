@@ -21,3 +21,13 @@ build-mac.sh
 # IDE
 .vscode/
 .idea/
+
+# Android local SDK, Gradle and signing material
+**/local.properties
+**/.gradle/
+**/build/
+*.jks
+*.keystore
+**/keystore.properties
+src-tauri/gen/schemas/android-schema.json
+src-tauri/gen/schemas/mobile-schema.json

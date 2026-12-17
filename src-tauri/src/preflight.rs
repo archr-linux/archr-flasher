@@ -105,6 +105,16 @@ pub(crate) fn validate_image_file(file: &mut File) -> Result<u64, String> {
     file.seek(SeekFrom::Start(0)).map_err(|e| format!("Cannot seek image: {}", e))?;
     let mut mbr = [0u8; 512];
     file.read_exact(&mut mbr).map_err(|e| format!("Cannot read image MBR: {}", e))?;
+    validate_layout(&mbr, size)?;
+    file.seek(SeekFrom::Start(0)).map_err(|e| format!("Cannot rewind image: {}", e))?;
+    Ok(size)
+}
+
+/// Shared with the streaming decoder, which knows the length only at EOF.
+pub(crate) fn validate_layout(mbr: &[u8; 512], size: u64) -> Result<(), String> {
+    if size < MIN_IMAGE_SIZE || !size.is_multiple_of(SECTOR) {
+        return Err("Invalid image size".into());
+    }
     if mbr[510..512] != [0x55, 0xaa] {
         return Err("Invalid image: missing MBR signature".into());
     }
@@ -129,8 +139,7 @@ pub(crate) fn validate_image_file(file: &mut File) -> Result<u64, String> {
     if !expected {
         return Err("Invalid image: expected ArcherOS FAT32 boot and Linux root/storage partitions".into());
     }
-    file.seek(SeekFrom::Start(0)).map_err(|e| format!("Cannot rewind image: {}", e))?;
-    Ok(size)
+    Ok(())
 }
 
 pub(crate) fn validate_capacity(image_size: u64, device_size: Option<u64>, alignment: u64) -> Result<(), String> {
