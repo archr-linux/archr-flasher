@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 760 320">
+  <title>AISLPC RG52 MINI</title>
+  <defs>
+    <linearGradient id="side" x2="0" y2="1">
+      <stop stop-color="#eee"/><stop offset=".05" stop-color="#aaa9a6"/><stop offset=".65" stop-color="#898985"/><stop offset=".97" stop-color="#71706e"/><stop offset="1" stop-color="#484844"/>
+    </linearGradient>
+    <linearGradient id="shell" x2=".65" y2="1">
+      <stop stop-color="#fcfcfa"/><stop offset=".54" stop-color="#edece8"/><stop offset="1" stop-color="#cbc9c6"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".4" y2="1">
+      <stop stop-color="white"/><stop offset=".62" stop-color="#fafaf9"/><stop offset="1" stop-color="#aaa9a6"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".65" y2="1">
+      <stop stop-color="#343535"/><stop offset=".45" stop-color="#191a1a"/><stop offset="1" stop-color="#0b0b0b"/>
+    </linearGradient>
+    <linearGradient id="key" x2=".4" y2="1">
+      <stop stop-color="#505050"/><stop offset=".1" stop-color="#373737"/><stop offset="1" stop-color="#202020"/>
+    </linearGradient>
+    <radialGradient id="rubber" cx=".32" cy=".23" r=".8">
+      <stop stop-color="#414141"/><stop offset=".84" stop-color="#222"/><stop offset="1" stop-color="#121212"/>
+    </radialGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="220%" height="230%">
+      <feDropShadow dx="2" dy="5" stdDeviation="4" flood-opacity=".42"/>
+    </filter>
+    <g id="button">
+      <circle r="18.8" fill="#171717" stroke="#aaa9a6" stroke-width="1.7"/>
+      <circle cx="-1.5" cy="-2.5" r="17.7" fill="#0b0b0b"/>
+      <circle cx="-2.5" cy="-4" r="16" fill="url(#key)" stroke="#484847"/>
+    </g>
+    <g id="stick">
+      <circle r="52" fill="url(#side)" transform="rotate(180)" stroke="#e5e4e1" stroke-width="2"/>
+      <circle r="41" fill="#080808"/>
+      <circle cy="2" r="37" fill="url(#rubber)"/>
+      <g transform="translate(-4 -5)" filter="url(#shadow)">
+        <circle cy="2" r="34" fill="#141414"/>
+        <circle r="33" fill="url(#rubber)" stroke="#5e5d5d"/>
+        <circle r="28" fill="none" stroke="#141414" stroke-width="2"/>
+        <circle r="26.5" fill="none" stroke="#555" stroke-width=".8"/>
+        <path d="M0-32v5M32 0h-5M0 32v-5M-32 0h5" stroke="#111" stroke-width="2.5"/>
+      </g>
+    </g>
+    <path id="cross" d="M-13-49h26q4 0 4 4v25q0 3 3 3h25q4 0 4 4v26q0 4-4 4H20q-3 0-3 3v25q0 4-4 4h-26q-4 0-4-4V20q0-3-3-3h-25q-4 0-4-4v-26q0-4 4-4h25q3 0 3-3v-25q0-4 4-4Z"/>
+
+    <linearGradient id="band" x2=".9" y2=".5">
+      <stop stop-color="#58e8ed"/><stop offset=".28" stop-color="#79df74"/><stop offset=".6" stop-color="#ffcd5f"/><stop offset=".82" stop-color="#ff71b8"/><stop offset="1" stop-color="#bc78ff"/>
+    </linearGradient>
+    <pattern id="mesh" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" fill="#151c23"/></pattern>
+    <g id="pad">
+      <circle r="58" fill="#000" opacity=".24" stroke="#fff" stroke-opacity=".55" stroke-width="2"/>
+      <use xlink:href="#cross" stroke="#111" stroke-width="6"/>
+      <use xlink:href="#cross" x="-2" y="-4" fill="url(#key)" stroke="#65676c" stroke-width="2"/>
+      <path d="M-9-34h14l-7-9ZM-9 26h14l-7 9ZM-32-11V3l-9-7ZM28-11V3l9-7Z" fill="#151517"/>
+    </g>
+    <g id="analog">
+      <use xlink:href="#stick"/>
+      <circle r="43" fill="none" stroke="url(#band)" stroke-width="5"/>
+    </g>
+    <g id="keys" text-anchor="middle" font-size="17" font-weight="bold" font-family="sans-serif">
+      <use xlink:href="#button" y="-36"/><use xlink:href="#button" x="36"/>
+      <use xlink:href="#button" y="36"/><use xlink:href="#button" x="-36"/>
+      <g transform="translate(-2 2)"><text y="-36">X</text><text x="36">A</text><text y="36">B</text><text x="-36">Y</text></g>
+    </g>
+    <g id="small"><rect x="-16" y="-10" width="32" height="20" rx="10" fill="#111"/><rect x="-17" y="-13" width="31" height="19" rx="9" fill="url(#key)" stroke="#626267"/></g>
+  </defs>
+  <defs>
+    <path id="body" d="M14 55Q30 28 120 8H640Q730 28 746 55Q763 148 747 253Q736 290 691 310L618 303H142L69 310Q24 290 13 253Q-3 148 14 55Z"/>
+    <g id="wing">
+      <path d="M24 68Q30 52 120 25L153 43V284L72 292Q25 270 24 242Z" fill="url(#key)" stroke="#111" stroke-width="4"/>
+      <path d="M114 33l27 8v44l-27-19ZM86 266l43 1 14 15h-39Z" fill="#eaa642"/>
+      <path d="M54 49Q25 61 26 91v148l18 26" stroke="#808080" stroke-opacity=".47" stroke-width="3" fill="none"/>
+    </g>
+  </defs>
+  <use xlink:href="#body" y="7" fill="#09090a"/>
+  <use xlink:href="#body" fill="url(#glass)" stroke="#626266" stroke-width="3"/>
+  <use xlink:href="#wing"/><use xlink:href="#wing" transform="translate(760 0) scale(-1 1)"/>
+  <rect x="152" y="19" width="456" height="272" rx="9" fill="#0c0c0d" stroke="#494d50" stroke-width="4"/>
+  <path d="M169 33l-9 9v85l8 7v44l-8 7v84l9 9m422-245 9 9v85l-8 7v44l8 7v84l-9 9" stroke="#969da0" stroke-width="3" fill="none"/>
+  <g filter="url(#shadow)">
+    <use xlink:href="#analog" transform="translate(80 101) scale(.94)"/>
+    <use xlink:href="#pad" transform="translate(84 210) scale(.91)"/>
+    <use xlink:href="#keys" transform="translate(676 104) scale(.96)" fill="#eaa642"/>
+    <use xlink:href="#analog" transform="translate(680 214) scale(.94)"/>
+  </g>
+  <path d="M36 160h32m624 0h32" stroke="#111" stroke-width="7" stroke-linecap="round"/>
+</svg>

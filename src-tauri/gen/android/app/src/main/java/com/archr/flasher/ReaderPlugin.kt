@@ -203,6 +203,14 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun guide(invoke: Invoke) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://arch-r.io/docs/installation")))
+            invoke.resolveObject(true)
+        } catch (_: Exception) { invoke.reject("network") }
+    }
+
+    @Command
     fun generator(invoke: Invoke) {
         try {
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://arch-r.io/overlay-generator/")))

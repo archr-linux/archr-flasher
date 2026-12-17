@@ -1,5 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { languages, language, t } from './i18n.js'
+import { text as tr } from './copy.mjs'
+import {
+  btn,
+  link,
+  option,
+  check,
+  heading,
+  status,
+  models,
+  draw,
+  chrome,
+  esc,
+  note,
+  meter,
+  rows as details,
+  panel as panelView,
+  home,
+} from './ui.mjs'
+import { language, t } from './i18n.js'
 
 const {
   core: { invoke },
@@ -7,9 +25,6 @@ const {
 } = window.__TAURI__
 const native = (action, arg = '') => invoke('native', { action, arg })
 const main = document.querySelector('main')
-const icon = (id) => document.getElementById(id).innerHTML
-const escape = (value) =>
-  String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const gb = (size) => (size / 1e9).toLocaleString(language, { maximumFractionDigits: 2 }) + ' GB'
 const consoles = {
   original: ['R36S Original'],
@@ -45,197 +60,216 @@ let rows = [],
 const ais = () => state.console.startsWith('rg')
 const flow = () => (state.only_panel ? [0, 3, 4, 5] : ais() ? [0, 1, 2, 4, 5] : [0, 1, 2, 3, 4, 5])
 const panel = () => !ais() && !state.skip && !!state.file
-const button = (id, label, cls = '', disabled = false) =>
-  `<button class="btn ${cls}" data-action="${id}" ${disabled ? 'disabled' : ''}>${label}</button>`
-const card = (id, title, subtitle, selected = false, svg = '') =>
-  `<button class="card ${selected ? 'sel' : ''} ${svg ? 'big' : ''}" data-action="${id}" aria-pressed="${selected}">
-    ${svg}<div><b>${escape(title)}</b>${subtitle ? `<span>${escape(subtitle)}</span>` : ''}</div></button>`
-const check = (id, key) =>
-  `<label class="chk"><input type="checkbox" data-key="${id}" ${state[id] ? 'checked' : ''}>${t(key)}</label>`
-const box = (text, cls = 'note') => `<div class="${cls}">${escape(text)}</div>`
-const row = (key, value) => `<div class="row"><span>${t(key)}</span>${escape(value)}</div>`
-const grid = (ids) =>
-  '<div class="g2">' +
-  ids
-    .map((id) => {
-      const [title, subtitle] = consoles[id]
-      return card(id, title, subtitle, id === state.console)
-    })
-    .join('') +
-  '</div>'
-const titles = [
-  'ArcherOS Flasher',
-  t('console'),
-  t('image'),
-  t('display'),
-  t('reader'),
-  t('confirm'),
-  t('writing'),
-]
 const sourceName = () =>
-  state.source === 'latest'
-    ? release || t('latest')
-    : state.source === 'sample'
-      ? t('sample')
-      : state.image
+  state.source === 'latest' ? release || t('latest') : state.source === 'sample' ? t('sample') : state.image
 const stages = () =>
-  state.only_panel
-    ? [1]
-    : [...(state.source === 'latest' ? [0] : []), 1, 2, ...(state.verify ? [3] : [])]
+  state.only_panel ? [1] : [...(state.source === 'latest' ? [0] : []), 1, 2, ...(state.verify ? [3] : [])]
 
 const physical = () => usb && !state.only_panel && state.source !== 'sample'
 const selected = () => physical() && rows.find((d) => d.token && d.token === state.card)
 
 function readers() {
-  let html = `<div class="usb">${icon('usb')}</div>`
-  html += rows.length ? box(physical() ? t('found') : t('found') + ' · ' + t('readonly'), 'okb') : box(t('none'))
-  for (const device of rows) {
-    if (!device.granted) html += card('grant-' + Number(device.id), device.name, t(usb ? 'access' : 'grant'))
-    else if (device.error)
-      html += box([device.name, device.slot, t('missing')].filter(Boolean).join(' · '), 'warn')
-    else if (physical() && device.token) {
-      html += card('usb-' + device.token, device.name, device.slot + ' · ' + gb(device.capacity),
-        device.token === state.card)
-    } else html += row('reader', device.name) +
-        '<div class="note">' +
-        escape(device.slot || 'USB') +
-        '</div>' +
-        (device.capacity ? row('card', gb(device.capacity)) : '…')
-    if (device.capacity) {
-      html += row('partitions', device.partitions)
-      if (device.blocks) html += box(device.blocks + ' × ' + device.blockSize + ' B')
-      if (physical() && !device.token) html += box(t('readonly'), 'warn')
+  let html = rows.length ? '' : note(t('none'))
+  for (const d of rows) {
+    if (!d.granted)
+      html += option('grant-' + Number(d.id), d.name, t(usb ? 'access' : 'grant'), false, 'hard-drive')
+    else if (d.error) html += note([d.name, d.slot, t('missing')].filter(Boolean).join(' · '), 'warn')
+    else {
+      if (physical() && d.token)
+        html += option(
+          'usb-' + d.token,
+          d.name,
+          d.slot,
+          d.token === state.card,
+          'hard-drive',
+          '<b>' + gb(d.capacity) + '</b><i class="radio"></i>',
+        )
+      else
+        html += note(
+          [d.name, d.slot, d.capacity && gb(d.capacity), t('readonly')].filter(Boolean).join(' · '),
+          'warn',
+        )
+      if (d.capacity)
+        html += details([
+          ...(d.blocks
+            ? [[tr('blocks'), d.blocks.toLocaleString(language) + ' × ' + d.blockSize + ' B']]
+            : []),
+          [t('partitions'), d.partitions],
+        ])
     }
   }
   return (
     html +
-    button('refresh', t('refresh')) +
-    (demo ? card('sim', t('sim'), '32 GB', state.card === 'sim') : '')
+    link('refresh', tr('refresh'), 'refresh-cw') +
+    (demo ? option('sim', t('sim'), '32 GB', state.card === 'sim') : '') +
+    (physical() ? note(tr('erase'), 'warn', 'triangle-alert') : '')
   )
 }
-
 function render() {
-  let html = '',
-    footer = button('back', t('back'))
+  let content = '',
+    footer = btn('back', tr('back'), 'back'),
+    view = page,
+    enabled = true
   const disk = selected()
-  let enabled = true
+  const name = consoles[state.console][0]
+  const capacity = disk ? gb(disk.capacity) : state.card === 'sim' ? '32 GB' : ''
+  const target = disk ? disk.name + ' · ' + capacity : t('sim')
+  const summary = [
+    [tr('model'), name],
+    [tr('image'), state.source === 'latest' ? sourceName().split(' · ')[0] : sourceName()],
+  ]
   switch (page) {
     case 0:
-      html =
-        card('flash', t('flash'), t('install'), true, icon('flash')) +
-        card('screen', t('screen'), t('update'), false, icon('screen')) +
-        box(t(usb ? 'usbIntro' : 'intro'), 'okb bottom')
-      footer =
-        `<select class="btn ghost" aria-label="${t('language')}">` +
-        Object.entries(languages)
-          .map(
-            ([id, label]) =>
-              `<option value="${id}" ${id === language ? 'selected' : ''}>${t('language')} · ${label}</option>`,
-          )
-          .join('') +
-        '</select>'
+      content = home(true, demo) + (!usb ? note(t('intro')) : '')
+      footer = link('guide', tr('guide'), 'book-open')
       break
     case 1:
-      html =
-        box('Game Console', 'grp') +
-        grid(Object.keys(consoles).slice(0, 5)) +
-        box('AISLPC', 'grp') +
-        grid(Object.keys(consoles).slice(5))
+      content = models(consoles, state.console)
       break
     case 2:
-      html =
-        card(
+      content =
+        heading('system', tr('from')) +
+        option(
           'latest',
-          t('latest'),
-          release || 'ArcherOS · ' + consoles[state.console][0],
+          tr('latest'),
+          release || 'ArcherOS · ' + name,
           state.source === 'latest',
+          'cloud-download',
         ) +
-        card(
+        option(
           'local',
-          t('local'),
+          tr('local'),
           state.image || '.img.gz · .img.xz · .img',
           !['latest', 'sample'].includes(state.source),
+          'folder-open',
         ) +
-        (demo ? card('sample', t('sample'), '16 MiB · ' + t('sim'), state.source === 'sample') : '') +
-        box(t('downloadNote')) +
-        (state.source === 'latest' ? check('wifi', 'wifiOnly') : '')
+        (demo ? option('sample', t('sample'), '16 MiB · ' + t('sim'), state.source === 'sample') : '') +
+        (state.source === 'latest'
+          ? check('wifi', t('wifiOnly'), state.wifi) + note(t('downloadNote'), '', 'shield-check')
+          : '')
       break
     case 3:
-      html =
-        box(t('generate')) +
-        button('generator', t('generator') + ' (arch-r.io)', 'pri') +
-        (state.file ? card('panel', state.file, '.dtbo', !state.skip) : '') +
-        button('panel', t(state.file ? 'other' : 'pick')) +
-        box(t('black'), 'warn') +
-        (state.only_panel ? '' : check('skip', 'skip'))
+      if (state.only_panel) view = 11
+      content =
+        heading(state.only_panel ? 'display' : 'panel', tr(state.only_panel ? 'virtual' : 'match')) +
+        (state.only_panel ? details([[tr('card'), t('sim') + ' · 32 GB']]) : '') +
+        panelView(state.file, state.skip) +
+        (state.only_panel
+          ? ''
+          : check('skip', tr('skip'), state.skip) +
+            (state.skip ? note(t('black'), 'warn', 'triangle-alert') : ''))
       enabled = panel() || state.skip
       break
     case 4:
-      html = readers()
+      content = heading('choose', physical() ? tr('capacity') : tr('virtual')) + readers()
       enabled = !!disk || (demo && state.card === 'sim')
       break
     case 5:
-      html =
-        (state.only_panel ? '' : row('model', consoles[state.console][0]) + row('image', sourceName())) +
-        (ais() ? '' : row('display', panel() ? state.file : t('skip'))) +
+      content =
+        heading('confirm') +
+        details([
+          ...(state.only_panel ? [] : summary),
+          ...(ais() ? [] : [[tr('screen'), panel() ? state.file : tr('skip')]]),
+          ...(disk
+            ? [
+                [tr('reader'), disk.name],
+                [tr('card'), disk.slot + ' · ' + capacity],
+              ]
+            : [[tr('card'), target + ' · ' + capacity]]),
+        ]) +
         (disk
-          ? row('reader', disk.name) + row('card', disk.slot + ' · ' + gb(disk.capacity)) +
-            box(t('eraseUsb'), 'warn') + check('confirmed', 'acceptUsb')
-          : row('card', '32 GB · ' + t('sim')) +
-        (state.only_panel
-          ? box(t('update'), 'okb bottom')
-          : check('verify', 'verifyOption') + box(t('erase'), 'warn bottom')))
-      footer += button('write', t(state.only_panel ? 'screen' : 'write'), 'red', !!disk && !state.confirmed)
+          ? note(t('eraseUsb'), 'danger', 'triangle-alert') +
+            check('confirmed', t('acceptUsb'), state.confirmed)
+          : state.only_panel
+            ? note(t('update'))
+            : check('verify', tr('verify'), state.verify) + note(t('erase'), 'warn', 'triangle-alert'))
+      footer += btn(
+        'write',
+        tr(state.only_panel ? 'apply' : 'write'),
+        state.only_panel ? 'primary' : 'red',
+        '',
+        !!disk && !state.confirmed,
+      )
       break
     case 6: {
       const { stage, done, total } = progress
-      const pct = total ? Math.floor((done / total) * 100) : 0
       const speed = (done - firstByte) / 1e3 / Math.max(1, performance.now() - started)
       const stats =
-        speed > 0 ? `${speed.toFixed(1)} MB/s · ~${Math.ceil((total - done) / 1e6 / speed)} s` : disk ? disk.name : t('sim')
-      html =
-        box(total > 1 ? pct + '%' : '…', 'pct') +
-        `<div class="pb"><i style="width:${pct}%"></i></div>` +
-        box(stats, 'note stats') +
-        stages()
-          .map(
-            (n, i) =>
-              `<div class="stg ${n < stage ? 'done' : n === stage ? 'now' : ''}"><em>${n < stage ? '✓' : i + 1}</em>${t(state.only_panel ? 'update' : ['download', 'validate', 'transfer', 'check'][n])}</div>`,
-          )
-          .join('') +
-        box(t('wait'), 'okb bottom')
-      footer = button('stop', t('stop'), '', busy)
+        speed > 0 ? speed.toFixed(1) + ' MB/s · ~' + Math.ceil((total - done) / 1e6 / speed) + ' s' : ''
+      if (stage === 3) view = 7
+      const phases = stages().filter((n) => n !== 0 || stage === 0)
+      const labels = phases.map((n) =>
+        state.only_panel
+          ? t('update')
+          : n === 0
+            ? t('download')
+            : tr(['', 'prepare', 'transfer', 'check'][n]),
+      )
+      content =
+        heading(stage === 3 ? 'checking' : 'writing', target) +
+        meter(
+          total ? (100 * done) / total : 0,
+          total > 1 ? gb(done) + ' / ' + gb(total) : '…',
+          stats,
+          labels,
+          phases.indexOf(stage),
+        ) +
+        note(t('wait'), '', 'unplug')
+      footer = btn('stop', t('stop'), 'secondary', '', busy)
       break
     }
-    case 7:
-      html =
-        `<div class="center">${error ? '' : icon('ready')}<strong>${t(!error ? (disk ? 'usbReady' : 'ready') : error === 'cancel' ? 'cancel' : 'error')}</strong>` +
-        box(t(disk ? (error || 'usbDone') : error === 'cancel' ? 'paused' : !error ? 'untouched' : error), error ? 'warn' : 'note') +
-        (disk && error ? box(t('partial'), 'warn') : '') + '</div>'
-      footer = disk && error ? button('home', t('back')) : error
-        ? button('home', t('back')) + button('retry', t('retry'), 'pri')
-        : button('home', t('again')) + button('finish', t('finish'), 'pri')
+    case 7: {
+      const verify = error === 'verify'
+      view = !error ? 8 : verify ? 10 : 9
+      if (error) {
+        content =
+          status(tr(verify ? 'different' : 'interrupted'), true) +
+          '<h1>' +
+          esc(
+            error === 'detached'
+              ? tr('lost')
+              : verify
+                ? tr('mismatch')
+                : t(error === 'cancel' ? 'cancel' : 'error'),
+          ) +
+          '</h1><p>' +
+          esc(t(error)) +
+          '</p>' +
+          (disk
+            ? details([
+                [tr('reader'), disk.name],
+                [tr('card'), disk.slot + ' · ' + capacity],
+                [tr(verify ? 'check' : 'transfer'), gb(progress.done) + ' / ' + gb(progress.total)],
+              ]) + note(verify ? tr('retry') : t('partial'), 'warn', 'unplug')
+            : '')
+        footer =
+          btn('home', tr('start'), 'back') +
+          (disk
+            ? btn('reselect', tr('select'), 'primary', 'arrow-right')
+            : btn('retry', t('retry'), 'primary'))
+      } else {
+        content =
+          status(disk ? tr('verified') : t('ready')) +
+          heading('done', disk ? tr('eject') : t('untouched')) +
+          details([...(state.only_panel ? [] : summary), [tr('card'), target]]) +
+          (disk ? note(tr('boot')) : '')
+        footer = btn('home', tr('again'), 'secondary') + btn('finish', tr('finish'), 'primary', 'check')
+      }
       break
+    }
   }
-  if (page > 0 && page < 5) footer += button('next', t('next'), 'pri', !enabled)
-  if (error && page !== 7) html += box(t(error), 'warn')
-  const dots =
-    page > 0 && page < 6
-      ? '<div class="dots">' +
-        [1, 2, 3, 4, 5].map((n) => `<i class="${n <= page ? 'on' : ''}"></i>`).join('') +
-        '</div>'
-      : ''
-  const top =
-    page === 7
-      ? ''
-      : `<div class="top">${page === 0 ? icon('logo') : ''}<span class="t">${titles[page]}</span></div>`
-  const scroll = main.dataset.page === String(page) ? main.querySelector('.body').scrollTop : 0
-  main.dataset.page = page
-  main.innerHTML =
-    top +
-    dots +
-    `<section class="body ${page ? '' : 'home'}">${html}</section><footer class="foot">${footer}</footer>`
-  main.querySelector('.body').scrollTop = scroll
+  if (page > 0 && page < 5)
+    footer += btn('next', tr(page === 4 ? 'reviewBtn' : 'next'), 'primary', 'arrow-right', !enabled)
+  if (error && page !== 7) content = note(t(error), 'warn') + content
+  draw({
+    page: view,
+    id: state.console,
+    steps: !state.only_panel && page > 0 && page < 6 ? flow().slice(1) : [],
+    content,
+    footer,
+    capacity,
+    busy: busy || page === 6,
+  })
 }
 
 async function scan(force = false) {
@@ -273,7 +307,7 @@ async function previewRelease() {
     const info = await invoke('latest', { console: id, wifi: state.wifi })
     if (page !== 2 || state.console !== id || busy) return
     state.digest = info.expected_sha256
-    release = `ArcherOS ${info.version} · ${consoles[id][0]} · ${gb(info.size_bytes)}`
+    release = `ArcherOS ${info.version} · ${gb(info.size_bytes)}`
     render()
   } catch {
     // Keep both offline paths available. A download rechecks the network.
@@ -325,12 +359,11 @@ function reason(e) {
       'verify',
       'readonly',
       'invalid',
-    ].find((k) => message.includes(k)) ||
-    (/offline|release|JSON|HTTP/.test(message) ? 'network' : 'invalid')
+    ].find((k) => message.includes(k)) || (/offline|release|JSON|HTTP/.test(message) ? 'network' : 'invalid')
   )
 }
 async function write() {
-  if (state.card !== 'sim' && (!selected() || !state.confirmed)) return
+  if (state.card === 'sim' ? !demo : !selected() || !state.confirmed || !state.verify) return
   progress = { stage: stages()[0], done: 0, total: 0 }
   started = performance.now()
   firstByte = 0
@@ -338,8 +371,17 @@ async function write() {
   try {
     const { card, console, source, only_panel, verify, wifi, digest } = state
     await invoke('start', {
-      request: { card, console, source, only_panel, verify, wifi, digest, panel: panel(),
-        confirmed: !!state.confirmed },
+      request: {
+        card,
+        console,
+        source,
+        only_panel,
+        verify,
+        wifi,
+        digest,
+        panel: panel(),
+        confirmed: !!state.confirmed,
+      },
     })
   } catch (e) {
     error = reason(e)
@@ -351,8 +393,9 @@ async function write() {
 
 async function pick(kind) {
   busy = true
-  const btn = main.querySelector(`[data-action="${kind}"]`)
-  btn.textContent = '…'
+  document.querySelector('select').disabled = true
+  const picker = main.querySelector(`[data-action="${kind}"]`)
+  picker.textContent = '…'
   try {
     const file = await native('pick', kind)
     if (kind === 'panel') {
@@ -371,12 +414,14 @@ async function pick(kind) {
 }
 
 main.onchange = (event) => {
+  if (busy || page === 6) return
   const el = event.target
   if (el.tagName === 'SELECT') {
     localStorage.language = el.value
     location.reload()
     return
   }
+  if (!['skip', 'wifi', 'verify', 'confirmed'].includes(el.dataset.key)) return
   state[el.dataset.key] = el.checked
   if (el.dataset.key === 'wifi' && !release) previewRelease()
   render()
@@ -385,20 +430,22 @@ main.onclick = async (event) => {
   const action = event.target.closest('button')?.dataset.action
   if (!action || busy) return
   try {
-    if (action === 'retry') {
+    if (action === 'retry' && state.card === 'sim') {
       if (error === 'changed') await native('restart')
       return write()
     }
     error = ''
+    if (action === 'reselect') return go(4)
     if (action === 'home') return go(0)
     if (action === 'back') return window.goBack()
+    if (action === 'screen' && !demo) return
     if (action === 'next') return go(flow()[flow().indexOf(page) + 1])
     if (action === 'flash' || action === 'screen') {
       state.only_panel = action === 'screen'
       return go(state.only_panel ? 3 : 1)
     }
     if (action === 'local' || action === 'panel') return pick(action)
-    if (action === 'finish' || action === 'generator') return await native(action)
+    if (action === 'finish' || action === 'generator' || action === 'guide') return await native(action)
     if (action === 'write') return write()
     if (action === 'stop') {
       busy = true
@@ -412,13 +459,19 @@ main.onclick = async (event) => {
       return scan()
     }
     if (action === 'latest' || action === 'sample') state.source = action
-    if (action === 'sim') state.card = 'sim'
+    if (action === 'sim' && demo) state.card = 'sim'
     if (action.startsWith('usb-') && physical()) {
       state.card = action.slice(4)
       state.verify = true
       state.confirmed = false
     }
     if (Object.hasOwn(consoles, action)) {
+      if (state.console !== action) {
+        state.file = null
+        state.skip = false
+        state.source = 'latest'
+        state.image = null
+      }
       state.console = action
       state.digest = null
       release = ''
@@ -430,6 +483,7 @@ main.onclick = async (event) => {
   render()
 }
 
+chrome(true)
 async function init() {
   await listen('progress', ({ payload }) => {
     if (page !== 6) return

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 360 540">
+  <title>R36S</title>
+  <defs>
+    <linearGradient id="side" x2="0" y2="1">
+      <stop stop-color="#eee"/><stop offset=".05" stop-color="#aaa9a6"/><stop offset=".65" stop-color="#898985"/><stop offset=".97" stop-color="#71706e"/><stop offset="1" stop-color="#484844"/>
+    </linearGradient>
+    <linearGradient id="shell" x2=".65" y2="1">
+      <stop stop-color="#fcfcfa"/><stop offset=".54" stop-color="#edece8"/><stop offset="1" stop-color="#cbc9c6"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".4" y2="1">
+      <stop stop-color="white"/><stop offset=".62" stop-color="#fafaf9"/><stop offset="1" stop-color="#aaa9a6"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".65" y2="1">
+      <stop stop-color="#343535"/><stop offset=".45" stop-color="#191a1a"/><stop offset="1" stop-color="#0b0b0b"/>
+    </linearGradient>
+    <linearGradient id="key" x2=".4" y2="1">
+      <stop stop-color="#505050"/><stop offset=".1" stop-color="#373737"/><stop offset="1" stop-color="#202020"/>
+    </linearGradient>
+    <radialGradient id="rubber" cx=".32" cy=".23" r=".8">
+      <stop stop-color="#414141"/><stop offset=".84" stop-color="#222"/><stop offset="1" stop-color="#121212"/>
+    </radialGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="220%" height="230%">
+      <feDropShadow dx="2" dy="5" stdDeviation="4" flood-opacity=".42"/>
+    </filter>
+    <g id="button">
+      <circle r="18.8" fill="#171717" stroke="#aaa9a6" stroke-width="1.7"/>
+      <circle cx="-1.5" cy="-2.5" r="17.7" fill="#0b0b0b"/>
+      <circle cx="-2.5" cy="-4" r="16" fill="url(#key)" stroke="#484847"/>
+    </g>
+    <g id="stick">
+      <circle r="52" fill="url(#side)" transform="rotate(180)" stroke="#e5e4e1" stroke-width="2"/>
+      <circle r="41" fill="#080808"/>
+      <circle cy="2" r="37" fill="url(#rubber)"/>
+      <g transform="translate(-4 -5)" filter="url(#shadow)">
+        <circle cy="2" r="34" fill="#141414"/>
+        <circle r="33" fill="url(#rubber)" stroke="#5e5d5d"/>
+        <circle r="28" fill="none" stroke="#141414" stroke-width="2"/>
+        <circle r="26.5" fill="none" stroke="#555" stroke-width=".8"/>
+        <path d="M0-32v5M32 0h-5M0 32v-5M-32 0h5" stroke="#111" stroke-width="2.5"/>
+      </g>
+    </g>
+    <g id="vent">
+      <rect x="-12" y="-4" width="24" height="8" rx="4" fill="#333" stroke="white"/>
+      <rect x="-12" y="-4" width="21" height="7" rx="3.5" fill="#101010"/>
+    </g>
+    <g id="vents">
+      <use xlink:href="#vent" x="-23"/><circle r="4.2" fill="#545452"/><use xlink:href="#vent" x="23"/>
+    </g>
+    <path id="cross" d="M-13-49h26q4 0 4 4v25q0 3 3 3h25q4 0 4 4v26q0 4-4 4H20q-3 0-3 3v25q0 4-4 4h-26q-4 0-4-4V20q0-3-3-3h-25q-4 0-4-4v-26q0-4 4-4h25q3 0 3-3v-25q0-4 4-4Z"/>
+  </defs>
+  <!-- Outer case and glass. The live preview sits inside the glass. -->
+  <rect x="10" y="6" width="347" height="531" rx="29" fill="url(#side)"/>
+  <rect x="6" y="4" width="345" height="529" rx="27" fill="none" stroke="#696967"/>
+  <rect x="349" y="68" width="7" height="65" rx="3.5" fill="#2b2b2a"/>
+  <rect x="349" y="190" width="4" height="59" rx="2" fill="#191918"/>
+  <rect x="3" y="2" width="342" height="527" rx="25" fill="url(#shell)" stroke="url(#rim)" stroke-width="4"/>
+  <rect x="11" y="10" width="326" height="260" rx="18" fill="url(#glass)" stroke="#070707" stroke-width="2"/>
+  <rect x="23" y="26" width="302" height="227" rx="3" fill="black"/>
+  <path d="M2 279H345" stroke="#979793" stroke-width="2"/><path d="M2 281H345" stroke="white"/>
+  <use xlink:href="#stick" x="71" y="457"/><use xlink:href="#stick" x="277" y="457"/>
+  <g transform="translate(71 344)">
+    <use xlink:href="#cross" stroke="#aaa" stroke-width="5"/>
+    <g filter="url(#shadow)">
+      <use xlink:href="#cross" stroke="#0b0b0b" stroke-width="3"/>
+      <use xlink:href="#cross" x="-3" y="-4" fill="url(#key)" stroke="#555"/>
+      <path transform="translate(-3 -4)" d="M-7-27h14L0-39ZM-7 27h14L0 39ZM27-7V7L39 0ZM-27-7V7L-39 0Z" fill="#1c1c1c" stroke="#515151" stroke-width=".8"/>
+    </g>
+  </g>
+  <g transform="translate(278 345)" filter="url(#shadow)">
+    <use xlink:href="#button" y="-34"/><use xlink:href="#button" x="34"/>
+    <use xlink:href="#button" y="34"/><use xlink:href="#button" x="-34"/>
+    <g text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="21" transform="translate(-2 3)">
+      <text y="-34" fill="#498fff">X</text><text x="34" fill="#f04b42">A</text>
+      <text y="34" fill="#f4cd3e">B</text><text x="-34" fill="#8cc750">Y</text>
+    </g>
+  </g>
+  <g transform="translate(174 308)">
+    <use xlink:href="#vents"/><use xlink:href="#vents" y="30"/><use xlink:href="#vent" y="15"/>
+    <circle cx="-23" cy="15" r="4.2" fill="#545452"/><circle cx="23" cy="15" r="4.2" fill="#545452"/>
+    <g filter="url(#shadow)">
+      <use xlink:href="#button" transform="translate(0 80) scale(.84)"/>
+      <use xlink:href="#button" transform="translate(-26 119) scale(.84)"/>
+      <use xlink:href="#button" transform="translate(26 119) scale(.84)"/>
+    </g>
+    <circle cy="117" r="3" fill="#1bd7ff" stroke="#74919e"/>
+    <g text-anchor="middle" font-family="sans-serif" font-size="10" fill="#696968">
+      <text y="56">FN</text><text x="-26" y="149">SELECT</text><text x="26" y="149">START</text>
+    </g>
+  </g>
+</svg>

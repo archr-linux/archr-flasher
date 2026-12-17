@@ -51,7 +51,7 @@ async fn native(app: AppHandle, action: String, arg: String) -> Result<Value, St
             }
             Ok(Value::Null)
         }
-        "readers" | "permission" | "pick" | "generator" | "finish" => {
+        "readers" | "permission" | "pick" | "guide" | "generator" | "finish" => {
             if ACTIVE.load(Ordering::Acquire) {
                 return Err("busy".into());
             }
