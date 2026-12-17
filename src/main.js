@@ -259,9 +259,6 @@ function render() {
       const subtitles = {
         g350: tr('clone'),
         r36ultra: tr('original'),
-        'rg43v-pro': '1024 × 768',
-        'rg43h-pro': '1024 × 768',
-        'rg52-mini': '720 × 1280',
       }
       content = models(
         Object.fromEntries(Object.keys(CONSOLES).map((key) => [key, [consoleName(key), subtitles[key]]])),
