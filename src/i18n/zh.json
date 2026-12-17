@@ -75,12 +75,13 @@
   "error_open_image": "无法打开镜像文件。",
   "error_prepare_flash": "无法准备烧录操作。",
   "error_flash_failed": "烧录失败。请检查 SD 卡是否插入且未写保护。",
-  "error_verify_failed": "校验失败：SD 卡内容与写入的镜像不一致。请尝试其他 SD 卡。",
+  "error_verify_read": "无法读回存储卡以验证写入。请将读卡器连接到其他 USB 端口后重试。若仍失败，请更换读卡器或存储卡。",
+  "error_verify_failed": "读回的数据与镜像不一致。请勿使用此副本。请尝试其他 USB 端口或读卡器，若仍失败请更换存储卡。",
   "error_invalid_device": "所选设备无效。",
   "error_write_protected": "存储卡处于写保护状态。请检查 SD 适配器上的锁定开关。",
-  "error_device_busy": "存储卡正被其他程序占用。请关闭显示该卡的窗口（并以管理员身份运行），然后重试。",
+  "error_device_busy": "存储卡访问被拒绝。请关闭正在使用存储卡的应用，检查适配器的写保护开关及访问权限。",
   "error_card_in_use": "请关闭正在使用存储卡的程序（文件管理器、终端），然后重试。未写入任何数据。",
-  "error_media": "访问存储卡时发生介质错误。它可能已损坏——请尝试其他 SD 卡。",
+  "error_media": "写入存储卡失败。请检查读卡器连接并尝试其他 USB 端口。若仍失败，请更换读卡器或存储卡。",
   "error_open_device": "无法打开 SD 卡设备。",
   "overlay_sd": "SD 卡",
   "overlay_no_sd": "请插入 ArcherOS SD 卡",
@@ -116,5 +117,5 @@
   "done_aislpc": "SD 卡已就绪！插入你的 {console} 并开机。",
   "error_no_image_aislpc": "最新版本还没有 AISLPC 主机的镜像。请用“选择文件”选择本地 AISLPC 镜像（...-aislpc.img.gz）。",
   "error_rg43h_config": "此镜像中的 extlinux.conf.rg43h-pro 文件缺失或为空。请下载支持 RG43H PRO 的新版 AISLPC 镜像。",
-  "error_no_board_config": "此镜像没有所选主机的屏幕配置。请使用 AISLPC 镜像（...-aislpc.img.gz）。"
+  "error_no_board_config": "此机型的启动配置或 DTB 文件缺失或无效。请核对机型并使用最新的兼容镜像。"
 }
