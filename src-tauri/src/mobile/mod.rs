@@ -293,5 +293,5 @@ mod usb;
 #[cfg(test)]
 mod usb_tests;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", all(test, target_os = "linux")))]
 mod connection;

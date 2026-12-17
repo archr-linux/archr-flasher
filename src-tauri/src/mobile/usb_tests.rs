@@ -17,7 +17,15 @@ struct Reader {
 }
 
 impl Bulk for Reader {
-    fn send(&mut self, data: &[u8]) -> Result<(), String> {
+    fn send(&mut self, phase: Phase, data: &[u8]) -> Result<(), String> {
+        assert_eq!(
+            phase,
+            if self.len == 0 {
+                Phase::Cbw
+            } else {
+                Phase::Data
+            }
+        );
         if self.unplug && self.writes > 0 {
             return Err("detached".into());
         }
@@ -55,7 +63,15 @@ impl Bulk for Reader {
         }
         Ok(())
     }
-    fn receive(&mut self, data: &mut [u8]) -> Result<(), String> {
+    fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<(), String> {
+        assert_eq!(
+            phase,
+            if self.len == 0 {
+                Phase::Csw
+            } else {
+                Phase::Data
+            }
+        );
         if self.len == 0 {
             assert_eq!(data.len(), 13);
             data.fill(0);

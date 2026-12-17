@@ -54,6 +54,8 @@ const messages = {
   acceptUsb: 'Confirmo que posso apagar este cartão USB|I confirm I can erase this USB card|Confirmo que puedo borrar esta tarjeta USB|Подтверждаю стирание карты USB|我确认可清除此 USB 卡',
   usbReady: 'Cartão verificado|Card verified|Tarjeta verificada|Карта проверена|卡已验证',
   usbDone: 'SHA-256 confere. Ejete o cartão antes de retirar.|SHA-256 matched. Eject before removing.|SHA-256 coincide. Expulsa la tarjeta antes de retirarla.|SHA-256 совпадает. Извлеките карту безопасно.|SHA-256 一致。请安全弹出卡。',
+  usbTimeout: 'O leitor USB não respondeu dentro do tempo limite.|The USB reader timed out.|El lector USB no respondió a tiempo.|Истекло время ожидания ответа USB-ридера.|USB 读卡器响应超时。',
+  usbTransfer: 'A transferência USB falhou.|USB transfer failed.|La transferencia USB falló.|Ошибка передачи по USB.|USB 传输失败。',
   detached: 'O leitor USB foi desconectado ou a comunicação falhou.|USB disconnected or transfer failed.|USB desconectado o error de transferencia.|USB отключён или ошибка обмена.|USB 断开或传输失败。',
   replaced: 'O cartão ou leitor USB mudou. Confira a seleção.|USB card or reader changed. Check selection.|Cambió la tarjeta o el lector USB.|Карта или устройство USB изменились.|USB 卡或读卡器已更改。',
   partial: 'O cartão pode estar incompleto. Reconecte o leitor e grave de novo desde o início.|Card may be incomplete. Reconnect and flash from the start.|La tarjeta puede estar incompleta. Reconecta y graba desde el principio.|Запись может быть неполной. Подключите заново и повторите с начала.|卡可能未写完。请重新连接并从头写入。',

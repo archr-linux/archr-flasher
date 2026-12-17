@@ -33,7 +33,7 @@ const path = require('node:path')
             invoke: async (cmd, args) => {
               if (cmd === 'start') {
                 window.jobs.push(args.request)
-                throw 'detached'
+                throw window.jobs.length === 1 ? 'usbTimeout:CSW:110' : 'detached:DATA:19'
               }
               if (cmd === 'latest') throw 'network'
               if (args.action === 'pick') return { name: 'original.img.gz', ext: 'gz' }
@@ -99,7 +99,21 @@ const path = require('node:path')
       assert.equal(job.confirmed, true)
       assert.equal(job.verify, true)
       assert.equal(await action('retry').count(), 0)
-      if (locale === 'pt') assert.match(await p.locator('main').innerText(), /USB/)
+      const timeout = await p.locator('main').innerText()
+      assert.match(timeout, /CSW · errno 110/)
+      if (locale === 'pt') assert.match(timeout, /tempo limite/i)
+      await click('reselect')
+      await click('usb-abc')
+      await click('next')
+      assert(await action('write').isDisabled())
+      await p.locator('[data-key=confirmed]').check()
+      await click('write')
+      await action('home').waitFor()
+      const removed = await p.locator('main').innerText()
+      assert.match(removed, /DATA · errno 19/)
+      assert.doesNotMatch(removed, /errno 110/)
+      if (locale === 'pt') assert.match(removed, /desconectado/i)
+      assert.equal(await action('retry').count(), 0)
       console.log(locale, 'OK')
       await p.close()
     }

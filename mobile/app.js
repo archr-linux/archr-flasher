@@ -49,6 +49,7 @@ let page = 0,
   usb = false,
   busy = false,
   error = '',
+  usbDetail = '',
   timer,
   scanId = 0
 let rows = [],
@@ -239,6 +240,7 @@ function render() {
             ? details([
                 [tr('reader'), disk.name],
                 [tr('card'), disk.slot + ' · ' + capacity],
+                ...(usbDetail ? [['USB', usbDetail]] : []),
                 [tr(verify ? 'check' : 'transfer'), gb(progress.done) + ' / ' + gb(progress.total)],
               ]) + note(verify ? tr('retry') : t('partial'), 'warn', 'unplug')
             : '')
@@ -344,6 +346,7 @@ function reason(e) {
   return (
     [
       'detached',
+      'usbTransfer',
       'replaced',
       'dismissed',
       'space',
@@ -368,6 +371,7 @@ async function write() {
   started = performance.now()
   firstByte = 0
   go(6)
+  usbDetail = ''
   try {
     const { card, console, source, only_panel, verify, wifi, digest } = state
     await invoke('start', {
@@ -384,7 +388,13 @@ async function write() {
       },
     })
   } catch (e) {
-    error = reason(e)
+    const usbFailure = /^(usbTimeout|detached|usbTransfer):(CBW|DATA|CSW):(\d+)$/.exec(String(e))
+    if (usbFailure) {
+      error = usbFailure[1]
+      usbDetail = usbFailure[2] + ' · errno ' + usbFailure[3]
+    } else {
+      error = reason(e)
+    }
   }
   busy = false
   page = 7

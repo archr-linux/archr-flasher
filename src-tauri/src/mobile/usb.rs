@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use std::io::Read;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Phase {
+    Cbw,
+    Data,
+    Csw,
+}
+
 pub(super) trait Bulk {
-    fn send(&mut self, data: &[u8]) -> Result<(), String>;
-    fn receive(&mut self, data: &mut [u8]) -> Result<(), String>;
+    fn send(&mut self, phase: Phase, data: &[u8]) -> Result<(), String>;
+    fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<(), String>;
 }
 #[derive(serde::Deserialize)]
 pub(super) struct Target {
@@ -71,14 +78,14 @@ impl<B: Bulk> Session<'_, B> {
         cbw[13] = self.lun;
         cbw[14] = cdb.len() as u8;
         cbw[15..15 + cdb.len()].copy_from_slice(cdb);
-        self.bus.send(&cbw)?;
+        self.bus.send(Phase::Cbw, &cbw)?;
         match data {
-            Data::Out(b) => self.bus.send(b)?,
-            Data::In(b) => self.bus.receive(b)?,
+            Data::Out(b) => self.bus.send(Phase::Data, b)?,
+            Data::In(b) => self.bus.receive(Phase::Data, b)?,
             Data::None => {}
         }
         let mut status = [0; 13];
-        self.bus.receive(&mut status)?;
+        self.bus.receive(Phase::Csw, &mut status)?;
         if &status[..4] != b"USBS"
             || status[4..8] != cbw[4..8]
             || status[8..12] != [0; 4]
