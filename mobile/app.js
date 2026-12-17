@@ -12,9 +12,9 @@ const escape = (value) =>
   String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const gb = (size) => (size / 1e9).toLocaleString(language, { maximumFractionDigits: 2 }) + ' GB'
 const consoles = {
-  original: ['R36S Original', '12 ' + t('displays')],
-  clone: ['R36S Clone', '12 ' + t('displays')],
-  soysauce: ['R36S Soysauce', '7 ' + t('displays')],
+  original: ['R36S Original'],
+  clone: ['R36S Clone'],
+  soysauce: ['R36S Soysauce'],
   g350: ['BatleXP G350', t('clone')],
   r36ultra: ['R36 Ultra', t('original')],
   'rg43v-pro': ['RG43V PRO', '1024×768'],
@@ -48,14 +48,19 @@ const button = (id, label, cls = '', disabled = false) =>
   `<button class="btn ${cls}" data-action="${id}" ${disabled ? 'disabled' : ''}>${label}</button>`
 const card = (id, title, subtitle, selected = false, svg = '') =>
   `<button class="card ${selected ? 'sel' : ''} ${svg ? 'big' : ''}" data-action="${id}" aria-pressed="${selected}">
-    ${svg}<div><b>${escape(title)}</b><span>${escape(subtitle)}</span></div></button>`
+    ${svg}<div><b>${escape(title)}</b>${subtitle ? `<span>${escape(subtitle)}</span>` : ''}</div></button>`
 const check = (id, key) =>
   `<label class="chk"><input type="checkbox" data-key="${id}" ${state[id] ? 'checked' : ''}>${t(key)}</label>`
 const box = (text, cls = 'note') => `<div class="${cls}">${escape(text)}</div>`
 const row = (key, value) => `<div class="row"><span>${t(key)}</span>${escape(value)}</div>`
 const grid = (ids) =>
   '<div class="g2">' +
-  ids.map((id) => card(id, ...consoles[id], id === state.console)).join('') +
+  ids
+    .map((id) => {
+      const [title, subtitle] = consoles[id]
+      return card(id, title, subtitle, id === state.console)
+    })
+    .join('') +
   '</div>'
 const titles = [
   'ArcherOS Flasher',

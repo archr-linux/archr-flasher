@@ -90,6 +90,7 @@ body {
   padding: 0 14px;
 }
 .card {
+  min-height: 48px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 10px;

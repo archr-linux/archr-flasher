@@ -21,7 +21,6 @@ const messages = {
     'Ao tentar de novo, o app confere os dados antes de continuar.|Retry to check saved data and continue.|Vuelve a intentarlo para comprobar los datos y continuar.|Повторите попытку для проверки данных и продолжения.|重试后会验证已保存的数据并继续。',
   console:
     'Qual é o seu console?|Which console do you have?|¿Qué consola tienes?|Какая у вас консоль?|你的掌机型号是？',
-  displays: 'telas|displays|pantallas|экранов|种屏幕',
   clone: 'Imagem clone|Clone image|Imagen clon|Образ клона|克隆版镜像',
   original: 'Imagem original|Original image|Imagen original|Оригинальный образ|原版镜像',
   next: 'Próximo|Next|Siguiente|Далее|下一步',
