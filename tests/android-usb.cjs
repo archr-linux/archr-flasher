@@ -28,11 +28,16 @@ const path = require('node:path')
         }
         window.jobs = []
         window.__TAURI__ = {
-          event: { listen: async () => {} },
+          event: {
+            listen: async (name, handler) => {
+              if (name === 'progress') window.emitProgress = handler
+            },
+          },
           core: {
             invoke: async (cmd, args) => {
               if (cmd === 'start') {
                 window.jobs.push(args.request)
+                if (window.jobs.length === 1) await new Promise((done) => (window.finish = done))
                 throw window.jobs.length === 1 ? 'usbTimeout:CSW:110' : 'detached:DATA:19'
               }
               if (cmd === 'latest') throw 'network'
@@ -93,6 +98,30 @@ const path = require('node:path')
       )
       if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/usb-' + locale + '.png' })
       await click('write')
+      await p.waitForFunction(() => !!window.finish)
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      const angles = await p.evaluate(() => {
+        // Read each newly rendered SVG at the first frame, crossing the one-second wrap.
+        const sample = (ms, done) => {
+          performance.now = () => ms
+          window.emitProgress({ payload: { stage: 2, done, total: 100 } })
+          const svg = document.querySelector('.tasks .on svg')
+          const matrix = new DOMMatrix(getComputedStyle(svg).transform)
+          return Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI)
+        }
+        try {
+          return [sample(875, 1), sample(1000, 2), sample(1125, 3)]
+        } finally {
+          delete performance.now
+        }
+      })
+      assert.deepEqual(angles, [-45, 0, 45])
+      await p.emulateMedia({ reducedMotion: 'reduce' })
+      assert.equal(
+        await p.locator('.tasks .on svg').evaluate((svg) => getComputedStyle(svg).animationName),
+        'none',
+      )
+      await p.evaluate(() => window.finish())
       await action('home').waitFor()
       const [job] = await p.evaluate(() => window.jobs)
       assert.equal(job.card, 'abc')
