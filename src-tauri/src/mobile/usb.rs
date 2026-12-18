@@ -9,7 +9,9 @@ pub(super) enum Phase {
 
 pub(super) trait Bulk {
     fn send(&mut self, phase: Phase, data: &[u8]) -> Result<(), String>;
-    fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<(), String>;
+    fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<usize, String>;
+    fn reset_recovery(&mut self) -> Result<(), String>;
+    fn retry_wait(&mut self, ms: u64) -> Result<(), String>;
 }
 #[derive(serde::Deserialize)]
 pub(super) struct Target {
@@ -53,20 +55,69 @@ enum Data<'a> {
     In(&'a mut [u8]),
     None,
 }
+enum Status {
+    Passed(usize),
+    Failed,
+    Invalid(&'static str),
+}
+
+#[derive(Clone, Copy)]
+struct Sense {
+    key: u8,
+    asc: u8,
+    ascq: u8,
+    deferred: bool,
+}
+
+impl Sense {
+    fn parse(buf: &[u8]) -> Result<Self, String> {
+        let (key, asc, ascq) = match buf.first().map(|b| b & 0x7f) {
+            Some(0x70 | 0x71) if buf.len() >= 14 && buf[7] >= 6 => (buf[2], buf[12], buf[13]),
+            Some(0x72 | 0x73) if buf.len() >= 8 => (buf[1], buf[2], buf[3]),
+            _ => return Err("phase:SENSE_FORMAT".into()),
+        };
+        Ok(Self {
+            key: key & 15,
+            asc,
+            ascq,
+            deferred: matches!(buf[0] & 0x7f, 0x71 | 0x73),
+        })
+    }
+
+    fn code(self) -> String {
+        format!("sense:{:02X}/{:02X}/{:02X}", self.key, self.asc, self.ascq)
+    }
+
+    fn transient(self, write: bool) -> bool {
+        // Never replay a write on medium change (28h), absent media (3Ah),
+        // write protection or a failed automatic reallocation.
+        if self.deferred {
+            return false;
+        }
+        match (self.key, self.asc, self.ascq) {
+            (_, 0x28 | 0x3a, _) => false,
+            (2 | 6, 0, 0) | (2, 0x04, 0 | 1 | 4 | 7..=9) | (6, 0x29, _) | (0xb, _, _) => true,
+            (3 | 4, 0x0c, 0 | 7) => write,
+            _ => false,
+        }
+    }
+}
+
 struct Session<'a, B> {
     bus: &'a mut B,
-    lun: u8,
+    target: &'a Target,
+    fingerprint: String,
     tag: u32,
 }
 impl<B: Bulk> Session<'_, B> {
     // USB Mass Storage Bulk-Only Transport. CBW and CSW are little
     // endian, while the embedded SCSI commands are big endian.
-    fn command(&mut self, cdb: &[u8], data: Data<'_>) -> Result<bool, String> {
+    fn exchange(&mut self, cdb: &[u8], data: &mut Data<'_>) -> Result<Status, String> {
         self.tag += 1;
         let mut cbw = [0; 31];
         cbw[..4].copy_from_slice(b"USBC");
         cbw[4..8].copy_from_slice(&self.tag.to_le_bytes());
-        let n = match &data {
+        let n = match data {
             Data::In(b) => {
                 cbw[12] = 128;
                 b.len()
@@ -75,58 +126,117 @@ impl<B: Bulk> Session<'_, B> {
             Data::None => 0,
         };
         cbw[8..12].copy_from_slice(&(n as u32).to_le_bytes());
-        cbw[13] = self.lun;
+        cbw[13] = self.target.lun;
         cbw[14] = cdb.len() as u8;
         cbw[15..15 + cdb.len()].copy_from_slice(cdb);
         self.bus.send(Phase::Cbw, &cbw)?;
-        match data {
-            Data::Out(b) => self.bus.send(Phase::Data, b)?,
-            Data::In(b) => self.bus.receive(Phase::Data, b)?,
-            Data::None => {}
-        }
-        let mut status = [0; 13];
-        self.bus.receive(Phase::Csw, &mut status)?;
-        if &status[..4] != b"USBS"
-            || status[4..8] != cbw[4..8]
-            || status[8..12] != [0; 4]
-            || status[12] > 1
-        {
-            return Err("detached".into());
-        }
-        Ok(status[12] == 0)
-    }
-    fn sense(&mut self) -> Result<(u8, u8), String> {
-        let mut buf = [0; 18];
-        if !self.command(&[3, 0, 0, 0, 18, 0], Data::In(&mut buf))?
-            || !matches!(buf[0] & 127, 0x70 | 0x71)
-        {
-            return Err("detached".into());
-        }
-        Ok((buf[2] & 15, buf[12]))
-    }
-    fn check(&mut self, target: &Target) -> Result<(), String> {
-        if !self.command(&[0; 6], Data::None)? {
-            // Some readers flag unit attention when re-claimed.
-            if self.sense()?.0 != 6 || !self.command(&[0; 6], Data::None)? {
-                return Err("replaced".into());
+        let transferred = match data {
+            Data::Out(b) => {
+                self.bus.send(Phase::Data, b)?;
+                n
             }
+            Data::In(b) => self.bus.receive(Phase::Data, b)?,
+            Data::None => 0,
+        };
+        let mut status = [0; 13];
+        if self.bus.receive(Phase::Csw, &mut status)? != status.len() {
+            return Ok(Status::Invalid("phase:CSW_SHORT"));
         }
+        if &status[..4] != b"USBS" {
+            return Ok(Status::Invalid("phase:CSW_SIGNATURE"));
+        }
+        if status[4..8] != cbw[4..8] {
+            return Ok(Status::Invalid("phase:CSW_TAG"));
+        }
+        let residue = u32::from_le_bytes(status[8..12].try_into().unwrap()) as usize;
+        // Failed commands can legitimately have residue. Only REQUEST SENSE
+        // can succeed with less data than requested (descriptor format).
+        Ok(match status[12] {
+            2 => Status::Invalid("phase:CSW_PHASE"),
+            0 | 1 if residue > n => Status::Invalid("phase:CSW_RESIDUE"),
+            1 => Status::Failed,
+            0 if cdb[0] == 3 => Status::Passed(transferred.min(n - residue)),
+            0 if residue != 0 => Status::Invalid("phase:CSW_RESIDUE"),
+            0 if transferred != n => Status::Invalid("phase:DATA_SHORT"),
+            0 => Status::Passed(n),
+            _ => Status::Invalid("phase:CSW_STATUS"),
+        })
+    }
+
+    fn command(&mut self, cdb: &[u8], mut data: Data<'_>) -> Result<usize, String> {
+        const MAX_ATTEMPTS: u8 = 5;
+        let op = cdb[0];
+        let mut reset = false;
+        let mut attempt = 1;
+        loop {
+            match self.exchange(cdb, &mut data)? {
+                Status::Passed(n) => return Ok(n),
+                Status::Invalid(code) => {
+                    if reset || attempt == MAX_ATTEMPTS {
+                        return Err(code.into());
+                    }
+                    self.bus.reset_recovery()?;
+                    reset = true;
+                }
+                Status::Failed => {
+                    // A failed REQUEST SENSE cannot itself be diagnosed with REQUEST SENSE.
+                    if op == 3 {
+                        return Err("phase:SENSE_FAILED".into());
+                    }
+                    let sense = self.sense()?;
+                    if op == 0x35
+                        && !sense.deferred
+                        && (sense.key, sense.asc, sense.ascq) == (5, 0x20, 0)
+                    {
+                        // Unsupported SYNCHRONIZE CACHE. Still require full readback.
+                        return Ok(0);
+                    }
+                    if reset
+                        || attempt == MAX_ATTEMPTS
+                        || !matches!(op, 0 | 0x28 | 0x2a)
+                        || !sense.transient(op == 0x2a)
+                    {
+                        return Err(sense.code());
+                    }
+                    self.bus.retry_wait(100 << (attempt - 1))?;
+                }
+            }
+            if let Data::Out(bytes) = &data {
+                // A missing first status can mean sector zero was already written.
+                // No later chunk is allowed to change that sector.
+                let first = (cdb[2..6] == [0; 4]).then_some(&bytes[..512]);
+                self.check(first)?;
+                // Cancellation may have arrived while rechecking the reader.
+                self.bus.retry_wait(0)?;
+            }
+            attempt += 1;
+        }
+    }
+
+    fn sense(&mut self) -> Result<Sense, String> {
+        let mut buf = [0; 18];
+        let n = self.command(&[3, 0, 0, 0, 18, 0], Data::In(&mut buf))?;
+        Sense::parse(&buf[..n])
+    }
+
+    fn check(&mut self, first_write: Option<&[u8]>) -> Result<(), String> {
+        self.command(&[0; 6], Data::None)?;
         let mut cap = [0; 8];
         let mut cdb = [0; 10];
         cdb[0] = 0x25;
-        if !self.command(&cdb, Data::In(&mut cap))? {
-            return Err("detached".into());
-        }
+        self.command(&cdb, Data::In(&mut cap))?;
         let size = capacity(
             u32::from_be_bytes(cap[..4].try_into().unwrap()),
             u32::from_be_bytes(cap[4..].try_into().unwrap()),
         )?;
-        if size != target.capacity {
+        if size != self.target.capacity {
             return Err("replaced".into());
         }
         let mut sector = [0; 512];
         self.blocks(0, &mut sector, false)?;
-        if format!("{:x}", Sha256::digest(sector)) != target.fingerprint {
+        if first_write != Some(&sector[..])
+            && format!("{:x}", Sha256::digest(sector)) != self.fingerprint
+        {
             return Err("replaced".into());
         }
         Ok(())
@@ -137,21 +247,17 @@ impl<B: Bulk> Session<'_, B> {
         cdb[2..6].copy_from_slice(&((offset / 512) as u32).to_be_bytes());
         cdb[7..9].copy_from_slice(&((buf.len() / 512) as u16).to_be_bytes());
         let data = if write { Data::Out(buf) } else { Data::In(buf) };
-        if !self.command(&cdb, data)? {
-            return Err("detached".into());
+        self.command(&cdb, data)?;
+        if write && offset == 0 {
+            self.fingerprint = format!("{:x}", Sha256::digest(&buf[..512]));
         }
         Ok(())
     }
     fn flush(&mut self) -> Result<(), String> {
         let mut cdb = [0; 10];
         cdb[0] = 0x35;
-        // Readers without SYNCHRONIZE CACHE return ILLEGAL REQUEST /
-        // INVALID COMMAND OPERATION CODE. Still require full readback.
-        if self.command(&cdb, Data::None)? || self.sense()? == (5, 0x20) {
-            Ok(())
-        } else {
-            Err("detached".into())
-        }
+        self.command(&cdb, Data::None)?;
+        Ok(())
     }
 }
 
@@ -169,10 +275,11 @@ pub(super) fn flash(
     }
     let mut session = Session {
         bus,
-        lun: target.lun,
+        target,
+        fingerprint: target.fingerprint.clone(),
         tag: 0,
     };
-    session.check(target)?;
+    session.check(None)?;
     let mut buf = vec![0; 128 * 1024];
     let mut expected = Sha256::new();
     let mut actual = Sha256::new();

@@ -12,18 +12,40 @@ impl Phase {
     }
 
     fn failure(self, errno: i32) -> String {
-        let kind = match errno {
-            libc::ETIMEDOUT => "usbTimeout",
-            libc::ENODEV => "detached",
-            _ => "usbTransfer",
-        };
-        let phase = match self {
+        let name = match self {
             Self::Cbw => "CBW",
             Self::Data => "DATA",
             Self::Csw => "CSW",
         };
-        format!("{kind}:{phase}:{errno}")
+        failure(name, errno)
     }
+}
+
+fn failure(phase: &str, errno: i32) -> String {
+    let kind = match errno {
+        libc::ETIMEDOUT => "usbTimeout",
+        libc::ENODEV => "detached",
+        _ => "usbTransfer",
+    };
+    format!("{kind}:{phase}:{errno}")
+}
+
+fn last_errno() -> i32 {
+    std::io::Error::last_os_error()
+        .raw_os_error()
+        .unwrap_or(libc::EIO)
+}
+
+// Mirrors usbdevfs_ctrltransfer in the NDK linux/usbdevice_fs.h.
+#[repr(C)]
+struct Control {
+    request_type: u8,
+    request: u8,
+    value: u16,
+    index: u16,
+    length: u16,
+    timeout: u32,
+    data: *mut u8,
 }
 
 // Android NDK linux/usbdevice_fs.h: USBDEVFS_BULK = _IOWR('U', 2, ...).
@@ -38,6 +60,7 @@ struct Transfer {
 #[derive(serde::Deserialize)]
 pub(super) struct Connection {
     fd: i32,
+    interface: u8,
     input: u8,
     output: u8,
 }
@@ -45,9 +68,9 @@ pub(super) struct Connection {
 impl Connection {
     // Synchronous USB calls on the blocking worker only. Do not retry a
     // partial transfer, reopen by pathname, or change readers mid-command.
-    fn transfer(&self, phase: Phase, ep: u8, data: *mut u8, len: usize) -> Result<(), String> {
+    fn transfer(&self, phase: Phase, ep: u8, data: *mut u8, len: usize) -> Result<usize, String> {
         if self.fd < 0 || !(129..=143).contains(&self.input) || !(1..=15).contains(&self.output) {
-            return Err("detached".into());
+            return Err("phase:ENDPOINT".into());
         }
         let mut request = Transfer {
             endpoint: ep.into(),
@@ -66,27 +89,76 @@ impl Connection {
             )
         };
         if n < 0 {
-            let error = std::io::Error::last_os_error();
-            return Err(phase.failure(error.raw_os_error().unwrap_or(libc::EIO)));
+            return Err(phase.failure(last_errno()));
         }
-        // A successful but short ioctl has no meaningful errno.
-        if n != len as i32 {
-            return Err("usbTransfer".into());
-        }
-        Ok(())
+        Ok(n as usize)
     }
 }
 impl Bulk for Connection {
     fn send(&mut self, phase: Phase, data: &[u8]) -> Result<(), String> {
         for chunk in data.chunks(16384) {
-            self.transfer(phase, self.output, chunk.as_ptr().cast_mut(), chunk.len())?;
+            let sent = self.transfer(phase, self.output, chunk.as_ptr().cast_mut(), chunk.len())?;
+            if sent != chunk.len() {
+                return Err(if phase == Phase::Cbw {
+                    "phase:CBW_SHORT"
+                } else {
+                    "phase:OUT_SHORT"
+                }
+                .into());
+            }
         }
         Ok(())
     }
-    fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<(), String> {
+    fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<usize, String> {
+        let mut total = 0;
         for chunk in data.chunks_mut(16384) {
-            self.transfer(phase, self.input, chunk.as_mut_ptr(), chunk.len())?;
+            let n = self.transfer(phase, self.input, chunk.as_mut_ptr(), chunk.len())?;
+            total += n;
+            if n < chunk.len() {
+                break;
+            }
         }
+        Ok(total)
+    }
+
+    fn reset_recovery(&mut self) -> Result<(), String> {
+        // USB Mass Storage BOT 5.3.4. Reset only the claimed interface,
+        // then clear the endpoint halts in Bulk-In, Bulk-Out order.
+        let mut control = Control {
+            request_type: 0x21,
+            request: 0xff,
+            value: 0,
+            index: self.interface.into(),
+            length: 0,
+            timeout: 5000,
+            data: std::ptr::null_mut(),
+        };
+        // SAFETY: the claimed descriptor remains open. No control data payload.
+        let rc = unsafe {
+            libc::ioctl(
+                self.fd,
+                libc::_IOWR::<Control>(b'U' as u32, 0),
+                &mut control,
+            )
+        };
+        if rc < 0 {
+            return Err(failure("RESET", last_errno()));
+        }
+        for (name, ep) in [("CLEAR_IN", self.input), ("CLEAR_OUT", self.output)] {
+            let address = u32::from(ep);
+            // SAFETY: USBDEVFS_CLEAR_HALT takes a pointer to an unsigned int.
+            let rc = unsafe { libc::ioctl(self.fd, libc::_IOR::<u32>(b'U' as u32, 21), &address) };
+            if rc < 0 {
+                return Err(failure(name, last_errno()));
+            }
+        }
+        Ok(())
+    }
+
+    fn retry_wait(&mut self, ms: u64) -> Result<(), String> {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        #[cfg(target_os = "android")]
+        super::android::poll()?;
         Ok(())
     }
 }
@@ -111,6 +183,7 @@ mod tests {
         let file = std::fs::File::open("/dev/null").unwrap();
         let mut connection = Connection {
             fd: file.as_raw_fd(),
+            interface: 3,
             input: 129,
             output: 1,
         };

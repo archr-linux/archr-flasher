@@ -14,7 +14,7 @@ const PILOT: bool = cfg!(any(debug_assertions, feature = "android-pilot"));
 const USB: bool = cfg!(feature = "android-usb");
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
-fn poll() -> Result<(), String> {
+pub(super) fn poll() -> Result<(), String> {
     if CANCEL.load(Ordering::Acquire) {
         Err("cancel".into())
     } else {
@@ -349,12 +349,12 @@ fn physical(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<
         if e.contains("replaced") {
             "replaced"
         } else {
-            "detached"
+            "phase:OPEN"
         }
     })?;
     let mut io: connection::Connection =
-        serde_json::from_value(report.clone()).map_err(|_| "detached")?;
-    let target: usb::Target = serde_json::from_value(report).map_err(|_| "detached")?;
+        serde_json::from_value(report.clone()).map_err(|_| "phase:CONNECTION")?;
+    let target: usb::Target = serde_json::from_value(report).map_err(|_| "phase:TARGET")?;
     let mut last = std::time::Instant::now();
     usb::flash(&mut io, &target, &mut stream, size, |stage, n| {
         poll()?;
