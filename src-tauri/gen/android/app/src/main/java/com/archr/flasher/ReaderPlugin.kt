@@ -8,6 +8,7 @@ import android.hardware.usb.*
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.activity.result.ActivityResult
@@ -36,6 +37,8 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
                                  val capacity: Long, val fingerprint: String)
     private val selections = mutableMapOf<String, Selection>()
     private var active: Pair<UsbDeviceConnection, UsbInterface>? = null
+    // Only touched on the UI thread. Bound an abandoned job even if end() never arrives.
+    private var cpuLock: PowerManager.WakeLock? = null
     private val network = activity.getSystemService(ConnectivityManager::class.java)
 
     private fun interfaces(device: UsbDevice) =
@@ -231,8 +234,32 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
             if (network.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true ||
                 !network.bindProcessToNetwork(active)) return invoke.reject("wifi")
         }
-        activity.runOnUiThread { activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-        invoke.resolveObject(true)
+        activity.runOnUiThread {
+            try {
+                check(!activity.isFinishing && !activity.isDestroyed)
+                val power = checkNotNull(activity.getSystemService(PowerManager::class.java))
+                val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ArcherOS:Flash")
+                lock.setReferenceCounted(false)
+                lock.acquire(2 * 60 * 60 * 1000L)
+                cpuLock = lock
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                invoke.resolveObject(true)
+            } catch (_: Exception) {
+                releasePower()
+                invoke.reject("phase:POWER")
+            }
+        }
+    }
+
+    private fun releasePower() {
+        cpuLock?.let { if (it.isHeld) it.release() }
+        cpuLock = null
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onDestroy() {
+        releasePower()
+        super.onDestroy()
     }
 
     @Command
@@ -243,9 +270,11 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
                 runCatching { connection.close() }
                 active = null
             }
-            network.bindProcessToNetwork(null)
-            activity.runOnUiThread { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            invoke.resolveObject(true)
+            runCatching { network.bindProcessToNetwork(null) }
+            activity.runOnUiThread {
+                releasePower()
+                invoke.resolveObject(true)
+            }
         }
     }
 

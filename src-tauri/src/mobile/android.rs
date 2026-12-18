@@ -409,6 +409,7 @@ async fn start(app: AppHandle, request: Request) -> Result<(), String> {
     let wifi = request.wifi && request.source == "latest" && !request.only_panel;
     let result = match call(&app, "begin", json!({"wifi":wifi})) {
         Ok(_) => job(&app, &request).await,
+        Err(e) if e.contains("phase:POWER") => Err("phase:POWER".into()),
         Err(e) => Err(e),
     };
     let _ = call(&app, "end", json!({}));

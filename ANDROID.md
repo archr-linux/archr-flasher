@@ -32,6 +32,8 @@ The transport uses Android's claimed USB file descriptor on a blocking worker. O
 
 A failed command with transient sense data allows up to five attempts, with waits of 100, 200, 400 and 800 ms. Invalid status or phase errors allow one Bulk-Only reset and one retry after clearing both endpoint halts. Before replaying a write, the flasher checks capacity and sector zero again and reuses the same bytes and LBA. A transport timeout, short write, media change or failed identity check stops the operation. Cancellation takes effect between commands. A partial card is unusable until flashed again. A new job always requires a new selection and confirmation and starts from zero.
 
+During an operation the foreground window requests that the display stay on. A partial wake lock protects CPU work through download, preparation, writing and verification. It is released on completion, failure, cancellation or activity teardown, with a two-hour fallback timeout. Keep the app visible and the reader connected.
+
 Keep versionName at the pilot release version and increment `bundle.android.versionCode` in `src-tauri/tauri.android.conf.json` for each new test APK. The Android frontend is built from `mobile/`. On the first launch of a new version code, the WebView clears cached resources.
 
 Run `cargo test --manifest-path src-tauri/Cargo.toml --lib usb_` for simulated transport tests. For a full release test, set ARCHR_ORIGINAL_GZ to an Original .img.gz in a writable directory and run the same command with `usb_original_release_round_trip -- --ignored --nocapture` in place of `usb_`. Allow RAM for the raw image. With Chromium and playwright-core installed, run `node tests/android-usb.cjs` for the confirmation flow.
