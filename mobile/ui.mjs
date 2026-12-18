@@ -71,8 +71,16 @@ export function models(choices, selected) {
     grid(items.filter(([id]) => id.startsWith('rg')))
   )
 }
+export function updateMeter(pct, detail, stats) {
+  const meter = document.querySelector('.meter')
+  const value = Math.max(0, Math.min(100, pct))
+  meter.querySelector('.value').firstChild.nodeValue = Math.floor(value)
+  meter.querySelector('.bar b').style.width = value + '%'
+  meter.querySelector('.split b').textContent = detail
+  meter.querySelector('.split span').textContent = stats
+}
 export function meter(pct, detail, stats, labels, current) {
-  // Progress events recreate the SVG. Start it at the current phase of the one-second spin.
+  // Switching steps recreates the SVG. Start it at the current phase of the one-second spin.
   const delay = -Math.round(performance.now() % 1000)
   const tasks = labels.map((label, i) => {
     const state = i < current ? 'ok' : i === current ? 'on' : ''

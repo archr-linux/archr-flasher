@@ -27,6 +27,12 @@ class MainActivity : TauriActivity() {
 
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        // Invalidate cached resources on upgrade, preserving Web Storage and app files.
+        val prefs = getSharedPreferences("frontend", MODE_PRIVATE)
+        if (prefs.getInt("versionCode", -1) != BuildConfig.VERSION_CODE) {
+            webView.clearCache(true)
+            prefs.edit().putInt("versionCode", BuildConfig.VERSION_CODE).apply()
+        }
         onBackPressedDispatcher.addCallback(this) {
             webView.evaluateJavascript("window.goBack?.()") { if (it != "true") finish() }
         }

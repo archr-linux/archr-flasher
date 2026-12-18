@@ -13,6 +13,7 @@ import {
   esc,
   note,
   meter,
+  updateMeter,
   rows as details,
   panel as panelView,
   home,
@@ -106,6 +107,14 @@ function readers() {
     (physical() ? note(tr('erase'), 'warn', 'triangle-alert') : '')
   )
 }
+function meterValues() {
+  const { done, total } = progress
+  const speed = (done - firstByte) / 1e3 / Math.max(1, performance.now() - started)
+  const stats =
+    speed > 0 ? speed.toFixed(1) + ' MB/s · ~' + Math.ceil((total - done) / 1e6 / speed) + ' s' : ''
+  return [total ? (100 * done) / total : 0, total > 1 ? gb(done) + ' / ' + gb(total) : '…', stats]
+}
+
 function render() {
   let content = '',
     footer = btn('back', tr('back'), 'back'),
@@ -193,10 +202,7 @@ function render() {
       )
       break
     case 6: {
-      const { stage, done, total } = progress
-      const speed = (done - firstByte) / 1e3 / Math.max(1, performance.now() - started)
-      const stats =
-        speed > 0 ? speed.toFixed(1) + ' MB/s · ~' + Math.ceil((total - done) / 1e6 / speed) + ' s' : ''
+      const { stage } = progress
       if (stage === 3) view = 7
       const phases = stages().filter((n) => n !== 0 || stage === 0)
       const labels = phases.map((n) =>
@@ -208,13 +214,7 @@ function render() {
       )
       content =
         heading(stage === 3 ? 'checking' : 'writing', target) +
-        meter(
-          total ? (100 * done) / total : 0,
-          total > 1 ? gb(done) + ' / ' + gb(total) : '…',
-          stats,
-          labels,
-          phases.indexOf(stage),
-        ) +
+        meter(...meterValues(), labels, phases.indexOf(stage)) +
         note(t('wait'), '', 'unplug')
       footer = btn('stop', t('stop'), 'secondary', '', busy)
       break
@@ -388,12 +388,17 @@ async function write() {
       },
     })
   } catch (e) {
-    const usbFailure = /^(usbTimeout|detached|usbTransfer):(CBW|DATA|CSW):(\d+)$/.exec(String(e))
+    const code = String(e)
+    const usbFailure = /^(usbTimeout|detached|usbTransfer):([A-Z_]+):(\d+)$/.exec(code)
     if (usbFailure) {
       error = usbFailure[1]
       usbDetail = usbFailure[2] + ' · errno ' + usbFailure[3]
+    } else if (/^(?:sense:[0-9A-F]{2}\/[0-9A-F]{2}\/[0-9A-F]{2}|phase:[A-Z0-9_]+)$/.test(code)) {
+      error = /^sense:(06\/28|02\/3A)\//.test(code) ? 'replaced' : 'usbTransfer'
+      usbDetail = code
     } else {
       error = reason(e)
+      usbDetail = error
     }
   }
   busy = false
@@ -497,10 +502,14 @@ chrome(true)
 async function init() {
   await listen('progress', ({ payload }) => {
     if (page !== 6) return
-    if (progress.stage !== payload.stage) {
-      started = performance.now()
-      firstByte = payload.done
+    // Keep the running animation mounted between updates of the same step.
+    if (progress.stage === payload.stage) {
+      progress = payload
+      updateMeter(...meterValues())
+      return
     }
+    started = performance.now()
+    firstByte = payload.done
     progress = payload
     render()
   })

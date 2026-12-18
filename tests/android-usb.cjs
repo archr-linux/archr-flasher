@@ -38,7 +38,13 @@ const path = require('node:path')
               if (cmd === 'start') {
                 window.jobs.push(args.request)
                 if (window.jobs.length === 1) await new Promise((done) => (window.finish = done))
-                throw window.jobs.length === 1 ? 'usbTimeout:CSW:110' : 'detached:DATA:19'
+                throw [
+                  'usbTimeout:CSW:110',
+                  'detached:DATA:19',
+                  'sense:03/0C/02',
+                  'phase:CSW_TAG',
+                  'detached',
+                ][window.jobs.length - 1]
               }
               if (cmd === 'latest') throw 'network'
               if (args.action === 'pick') return { name: 'original.img.gz', ext: 'gz' }
@@ -100,22 +106,21 @@ const path = require('node:path')
       await click('write')
       await p.waitForFunction(() => !!window.finish)
       await p.emulateMedia({ reducedMotion: 'no-preference' })
-      const angles = await p.evaluate(() => {
-        // Read each newly rendered SVG at the first frame, crossing the one-second wrap.
-        const sample = (ms, done) => {
-          performance.now = () => ms
-          window.emitProgress({ payload: { stage: 2, done, total: 100 } })
-          const svg = document.querySelector('.tasks .on svg')
-          const matrix = new DOMMatrix(getComputedStyle(svg).transform)
-          return Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI)
-        }
-        try {
-          return [sample(875, 1), sample(1000, 2), sample(1125, 3)]
-        } finally {
-          delete performance.now
+      const meter = await p.evaluate(() => {
+        const update = (done) => window.emitProgress({ payload: { stage: 2, done, total: 100 } })
+        update(1)
+        const svg = document.querySelector('.tasks .on svg')
+        const animation = svg.getAnimations()[0]
+        update(45)
+        update(73)
+        return {
+          same: svg.isConnected && svg.getAnimations()[0] === animation,
+          name: getComputedStyle(svg).animationName,
+          value: document.querySelector('.meter .value').textContent,
+          width: document.querySelector('.meter .bar b').style.width,
         }
       })
-      assert.deepEqual(angles, [-45, 0, 45])
+      assert.deepEqual(meter, { same: true, name: 'spin', value: '73%', width: '73%' })
       await p.emulateMedia({ reducedMotion: 'reduce' })
       assert.equal(
         await p.locator('.tasks .on svg').evaluate((svg) => getComputedStyle(svg).animationName),
@@ -143,6 +148,19 @@ const path = require('node:path')
       assert.doesNotMatch(removed, /errno 110/)
       if (locale === 'pt') assert.match(removed, /desconectado/i)
       assert.equal(await action('retry').count(), 0)
+      if (locale === 'pt') {
+        for (const code of ['sense:03/0C/02', 'phase:CSW_TAG', 'detached']) {
+          await click('reselect')
+          await click('usb-abc')
+          await click('next')
+          await p.locator('[data-key=confirmed]').check()
+          await click('write')
+          await action('home').waitFor()
+          const text = await p.locator('main').innerText()
+          assert.ok(text.includes(code))
+          if (code !== 'detached') assert.doesNotMatch(text, /desconectado/i)
+        }
+      }
       console.log(locale, 'OK')
       await p.close()
     }
