@@ -72,7 +72,15 @@ export function models(choices, selected) {
   )
 }
 export function meter(pct, detail, stats, labels, current) {
-  return `<div class="meter"><div class="value">${Math.max(0, Math.min(100, Math.floor(pct)))}<span>%</span></div><div class="bar"><b style="width:${Math.min(100, Math.max(0, pct))}%"></b></div><div class="split"><b>${esc(detail)}</b><span>${esc(stats)}</span></div></div><div class="tasks">${labels.map((s, i) => `<div class="${i < current ? 'ok' : i === current ? 'on' : ''}">${glyph(i < current ? 'circle-check' : i === current ? 'loader-circle' : 'circle', 21)}${esc(s)}</div>`).join('')}</div>`
+  // Progress events recreate the SVG. Start it at the current phase of the one-second spin.
+  const delay = -Math.round(performance.now() % 1000)
+  const tasks = labels.map((label, i) => {
+    const state = i < current ? 'ok' : i === current ? 'on' : ''
+    const icon = i < current ? 'circle-check' : i === current ? 'loader-circle' : 'circle'
+    const style = i === current ? ` style="--spin-delay:${delay}ms"` : ''
+    return `<div class="${state}"${style}>${glyph(icon, 21)}${esc(label)}</div>`
+  })
+  return `<div class="meter"><div class="value">${Math.max(0, Math.min(100, Math.floor(pct)))}<span>%</span></div><div class="bar"><b style="width:${Math.min(100, Math.max(0, pct))}%"></b></div><div class="split"><b>${esc(detail)}</b><span>${esc(stats)}</span></div></div><div class="tasks">${tasks.join('')}</div>`
 }
 const brand = '<div class="brand"><img src="art/archeros.svg" alt="ArcherOS"><i></i>Flasher</div>'
 export function chrome(mobile) {

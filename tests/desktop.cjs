@@ -17,7 +17,11 @@ const path = require('node:path')
       window.jobs = []
       window.prompts = []
       window.__TAURI__ = {
-        event: { listen: async () => {} },
+        event: {
+          listen: async (name, handler) => {
+            if (name === 'flash-progress') window.emitProgress = handler
+          },
+        },
         dialog: {
           open: async () => window.file,
           ask: async (text) => {
@@ -40,6 +44,7 @@ const path = require('node:path')
                 return [{ name: 'Card (64 GB)', size_human: '64 GB', device: 'test-1' }]
               case 'flash_image':
                 window.jobs.push(args)
+                await new Promise((done) => (window.finish = done))
                 throw 'verify_failed'
               case 'get_flash_log':
                 return '<b>verbatim</b>'
@@ -87,6 +92,32 @@ const path = require('node:path')
     assert.match(await p.evaluate(() => window.prompts[0]), /test-1/)
     await p.evaluate(() => (window.confirmed = true))
     await click('write')
+    await p.waitForFunction(() => !!window.finish)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const angles = await p.evaluate(() => {
+      // Read each newly rendered SVG at the first frame, crossing the one-second wrap.
+      const sample = (ms, done) => {
+        performance.now = () => ms
+        window.emitProgress({
+          payload: { stage: 'writing', bytes_done: done, bytes_total: 100, percent: done },
+        })
+        const svg = document.querySelector('.tasks .on svg')
+        const matrix = new DOMMatrix(getComputedStyle(svg).transform)
+        return Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI)
+      }
+      try {
+        return [sample(875, 1), sample(1000, 2), sample(1125, 3)]
+      } finally {
+        delete performance.now
+      }
+    })
+    assert.deepEqual(angles, [-45, 0, 45])
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(
+      await p.locator('.tasks .on svg').evaluate((svg) => getComputedStyle(svg).animationName),
+      'none',
+    )
+    await p.evaluate(() => window.finish())
     assert.deepEqual(await p.evaluate(() => window.jobs), [
       {
         device: 'test-1',
