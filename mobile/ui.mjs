@@ -80,13 +80,10 @@ export function updateMeter(pct, detail, stats) {
   meter.querySelector('.split span').textContent = stats
 }
 export function meter(pct, detail, stats, labels, current) {
-  // Switching steps recreates the SVG. Start it at the current phase of the one-second spin.
-  const delay = -Math.round(performance.now() % 1000)
   const tasks = labels.map((label, i) => {
     const state = i < current ? 'ok' : i === current ? 'on' : ''
     const icon = i < current ? 'circle-check' : i === current ? 'loader-circle' : 'circle'
-    const style = i === current ? ` style="--spin-delay:${delay}ms"` : ''
-    return `<div class="${state}"${style}>${glyph(icon, 21)}${esc(label)}</div>`
+    return `<div class="${state}">${glyph(icon, 21)}${esc(label)}</div>`
   })
   return `<div class="meter"><div class="value">${Math.max(0, Math.min(100, Math.floor(pct)))}<span>%</span></div><div class="bar"><b style="width:${Math.min(100, Math.max(0, pct))}%"></b></div><div class="split"><b>${esc(detail)}</b><span>${esc(stats)}</span></div></div><div class="tasks">${tasks.join('')}</div>`
 }

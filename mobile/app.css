@@ -1211,7 +1211,7 @@ dialog p {
   }
   .tasks .on svg {
     animation: spin 1s linear infinite;
-    animation-delay: var(--spin-delay, 0s);
+    transform-origin: center;
   }
   @keyframes spin {
     to {
