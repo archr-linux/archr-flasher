@@ -61,6 +61,8 @@ struct Transfer {
 pub(super) struct Connection {
     fd: i32,
     interface: u8,
+    #[serde(rename = "singleInterface")]
+    single_interface: bool,
     input: u8,
     output: u8,
 }
@@ -119,6 +121,23 @@ impl Bulk for Connection {
             }
         }
         Ok(total)
+    }
+
+    fn reset_device(&mut self) -> Result<(), String> {
+        // A device-wide reset would also affect unrelated interfaces.
+        if self.single_interface {
+            // SAFETY: USBDEVFS_RESET takes no payload and uses the claimed fd.
+            let rc =
+                unsafe { libc::ioctl(self.fd, libc::_IO(b'U' as u32, 20), std::ptr::null::<u8>()) };
+            if rc == 0 {
+                return Ok(());
+            }
+            match last_errno() {
+                libc::EPERM | libc::EACCES | libc::ENOTTY | libc::EOPNOTSUPP | libc::EINVAL => (),
+                errno => return Err(failure("RESET", errno)),
+            }
+        }
+        self.reset_recovery()
     }
 
     fn reset_recovery(&mut self) -> Result<(), String> {
@@ -184,6 +203,7 @@ mod tests {
         let mut connection = Connection {
             fd: file.as_raw_fd(),
             interface: 3,
+            single_interface: true,
             input: 129,
             output: 1,
         };

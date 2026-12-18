@@ -304,3 +304,32 @@ fn overlay_fixture() -> Vec<u8> {
     assert_eq!(data.len(), 112);
     data
 }
+
+#[test]
+#[ignore = "requires ARCHR_AISLPC_GZ"]
+fn rg43h_release_uses_its_own_boot_profile() {
+    let path = std::path::PathBuf::from(std::env::var_os("ARCHR_AISLPC_GZ").unwrap());
+    let mut prepared = prepare(
+        &path,
+        Path::new(""),
+        "rg43h-pro",
+        32_000_000_000,
+        2 << 30,
+        || Ok(()),
+    )
+    .unwrap();
+    let file = prepared.boot.as_file_mut();
+    let conf = boot::read_boot_file(file, "extlinux/extlinux.conf").unwrap();
+    assert_eq!(
+        conf,
+        boot::read_boot_file(file, "extlinux/extlinux.conf.rg43h-pro").unwrap()
+    );
+    assert!(
+        String::from_utf8(conf)
+            .unwrap()
+            .lines()
+            .any(|line| line.trim() == "FDT /dtbs/rk3562-aislpc-rg43h-pro.dtb")
+    );
+    let dtb = boot::read_boot_file(file, "dtbs/rk3562-aislpc-rg43h-pro.dtb").unwrap();
+    assert!(dtb.starts_with(&[0xd0, 0x0d, 0xfe, 0xed]));
+}

@@ -5,13 +5,7 @@ mod boot;
 mod console;
 mod mobile;
 mod preflight;
-#[cfg(any(
-    test,
-    all(
-        target_os = "android",
-        any(debug_assertions, feature = "android-pilot")
-    )
-))]
+#[cfg(any(test, all(target_os = "android", debug_assertions)))]
 mod test_support;
 
 #[cfg(target_os = "android")]

@@ -20,7 +20,7 @@ pub const FAMILY_AISLPC: &str = "aislpc";
 
 /// AISLPC console ids, as the frontend sends them. The id is also the
 /// suffix of the board's extlinux config (extlinux.conf.<id>).
-pub const AISLPC_BOARDS: &[&str] = &["rg43v-pro", "rg52-mini"];
+pub const AISLPC_BOARDS: &[&str] = &["rg43v-pro", "rg43h-pro", "rg52-mini"];
 
 pub fn is_aislpc(console: &str) -> bool {
     AISLPC_BOARDS.contains(&console)
@@ -229,6 +229,8 @@ mod tests {
         assert!(!is_known_console("rg43v-pro-1024x600"), "no such official model");
         assert!(is_known_console("g350"));
         assert!(is_known_console("r36ultra"));
+        assert!(is_known_console("rg43h-pro"));
+        assert_eq!(image_family("rg43h-pro"), Some(FAMILY_AISLPC));
     }
 
     #[test]
@@ -239,6 +241,8 @@ mod tests {
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.soysauce", false, true));
         let s = extlinux_switch("rg52-mini").unwrap();
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.rg52-mini", true, false));
+        let s = extlinux_switch("rg43h-pro").unwrap();
+        assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.rg43h-pro", true, false));
         let s = extlinux_switch("g350").unwrap();
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.g350", true, true));
         let s = extlinux_switch("r36ultra").unwrap();
@@ -278,7 +282,7 @@ mod tests {
         assert!(conf.contains("FDTOVERLAYS /overlays/mipi-panel.dtbo"), "{conf}");
         assert!(!conf.contains("@EXTRA_CMDLINE@"), "{conf}");
         assert_eq!(&files[0].bytes[..4], &[0xd0, 0x0d, 0xfe, 0xed], "not a DTB");
-        for console in ["original", "clone", "soysauce", "g350", "rg43v-pro", "rg52-mini"] {
+        for console in ["original", "clone", "soysauce", "g350", "rg43v-pro", "rg43h-pro", "rg52-mini"] {
             assert!(bundled_boot_files(console).is_empty(), "{console}");
         }
     }

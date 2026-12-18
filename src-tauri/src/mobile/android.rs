@@ -10,7 +10,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, Wry, plugin::PluginHandle};
 
 struct Android(PluginHandle<Wry>);
-const PILOT: bool = cfg!(any(debug_assertions, feature = "android-pilot"));
+const PILOT: bool = cfg!(debug_assertions);
 const USB: bool = cfg!(feature = "android-usb");
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -209,7 +209,7 @@ async fn download(app: &AppHandle, req: &Request, root: &Path) -> Result<PathBuf
     Ok(path)
 }
 
-#[cfg(any(debug_assertions, feature = "android-pilot"))]
+#[cfg(debug_assertions)]
 fn demo(root: &Path) -> Result<PathBuf, String> {
     let path = root.join("sample.img");
     space(
@@ -233,6 +233,7 @@ fn demo(root: &Path) -> Result<PathBuf, String> {
             "extlinux.conf.soysauce",
             "extlinux.conf.g350",
             "extlinux.conf.rg43v-pro",
+            "extlinux.conf.rg43h-pro",
             "extlinux.conf.rg52-mini",
         ] {
             dir.create_file(name)
@@ -246,6 +247,7 @@ fn demo(root: &Path) -> Result<PathBuf, String> {
 }
 
 // Keep the private simulator and its checkpoints isolated from hardware.
+#[cfg(debug_assertions)]
 fn simulate(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<(), String> {
     if !PILOT || req.card != "sim" {
         return Err("readonly".into());
@@ -331,7 +333,7 @@ fn simulate(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<
     Ok(())
 }
 
-fn physical(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<(), String> {
+fn physical(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<u8, String> {
     progress(app, 1, 0, 1);
     let panel = root.join("selected.dtbo");
     let mut prepared = prepare(
@@ -366,7 +368,7 @@ fn physical(app: &AppHandle, req: &Request, root: &Path, path: &Path) -> Result<
     })
 }
 
-async fn job(app: &AppHandle, req: &Request) -> Result<(), String> {
+async fn job(app: &AppHandle, req: &Request) -> Result<u8, String> {
     let root = cache(app)?;
     if req.card != "sim" {
         usb::authorize(USB, req.confirmed, req.verify, &req.source, req.only_panel)?;
@@ -375,7 +377,7 @@ async fn job(app: &AppHandle, req: &Request) -> Result<(), String> {
     }
     let path = match req.source.as_str() {
         _ if req.only_panel => PathBuf::new(),
-        #[cfg(any(debug_assertions, feature = "android-pilot"))]
+        #[cfg(debug_assertions)]
         "sample" => demo(&root)?,
         "latest" => download(app, req, &root).await?,
         "gz" | "xz" | "img" => root.join(format!("selected.{}", req.source)),
@@ -385,23 +387,23 @@ async fn job(app: &AppHandle, req: &Request) -> Result<(), String> {
     let handle = app.clone();
     let input = path.clone();
     let request = req.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let recoveries = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(debug_assertions)]
         if request.card == "sim" {
-            simulate(&handle, &request, &root, &input)
-        } else {
-            physical(&handle, &request, &root, &input)
+            return simulate(&handle, &request, &root, &input).map(|()| 0);
         }
+        physical(&handle, &request, &root, &input)
     })
     .await
     .map_err(|e| e.to_string())??;
     if !req.only_panel {
         let _ = fs::remove_file(path);
     }
-    Ok(())
+    Ok(recoveries)
 }
 
 #[tauri::command]
-async fn start(app: AppHandle, request: Request) -> Result<(), String> {
+async fn start(app: AppHandle, request: Request) -> Result<u8, String> {
     if ACTIVE.swap(true, Ordering::AcqRel) {
         return Err("busy".into());
     }

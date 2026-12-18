@@ -148,6 +148,7 @@ class ReaderPlugin(private val activity: Activity) : Plugin(activity) {
                 opened = connection
                 check(connection.claimInterface(intf, true))
                 val reply = mapOf("fd" to connection.fileDescriptor, "interface" to intf.id,
+                    "singleInterface" to (device.interfaceCount == 1),
                     "input" to endpoint(UsbConstants.USB_DIR_IN), "output" to endpoint(UsbConstants.USB_DIR_OUT),
                     "lun" to target.lun, "capacity" to target.capacity, "fingerprint" to target.fingerprint)
                 active = connection to intf

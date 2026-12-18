@@ -34,6 +34,7 @@ const consoles = {
   g350: ['BatleXP G350', t('clone')],
   r36ultra: ['R36 Ultra', t('original')],
   'rg43v-pro': ['RG43V PRO'],
+  'rg43h-pro': ['RG43H PRO'],
   'rg52-mini': ['RG52 MINI'],
 }
 const defaults = () => ({
@@ -253,7 +254,11 @@ function render() {
         content =
           status(disk ? tr('verified') : t('ready')) +
           heading('done', disk ? tr('eject') : t('untouched')) +
-          details([...(state.only_panel ? [] : summary), [tr('card'), target]]) +
+          details([
+            ...(state.only_panel ? [] : summary),
+            [tr('card'), target],
+            ...(usbDetail ? [['USB', usbDetail]] : []),
+          ]) +
           (disk ? note(tr('boot')) : '')
         footer = btn('home', tr('again'), 'secondary') + btn('finish', tr('finish'), 'primary', 'check')
       }
@@ -374,7 +379,7 @@ async function write() {
   usbDetail = ''
   try {
     const { card, console, source, only_panel, verify, wifi, digest } = state
-    await invoke('start', {
+    const recoveries = await invoke('start', {
       request: {
         card,
         console,
@@ -387,8 +392,9 @@ async function write() {
         confirmed: !!state.confirmed,
       },
     })
+    if (recoveries > 0) usbDetail = t('recovered') + ' ' + recoveries + '×'
   } catch (e) {
-    const code = String(e)
+    const [code, recoveries] = String(e).split('|')
     const usbFailure = /^(usbTimeout|detached|usbTransfer):([A-Z_]+):(\d+)$/.exec(code)
     if (usbFailure) {
       error = usbFailure[1]
@@ -400,6 +406,7 @@ async function write() {
       error = reason(e)
       usbDetail = error
     }
+    if (/^[1-9]\d?$/.test(recoveries)) usbDetail += ' · ' + t('recovered') + ' ' + recoveries + '×'
   }
   busy = false
   page = 7
@@ -473,7 +480,7 @@ main.onclick = async (event) => {
       await native('permission', action.slice(6))
       return scan()
     }
-    if (action === 'latest' || action === 'sample') state.source = action
+    if (action === 'latest' || (demo && action === 'sample')) state.source = action
     if (action === 'sim' && demo) state.card = 'sim'
     if (action.startsWith('usb-') && physical()) {
       state.card = action.slice(4)

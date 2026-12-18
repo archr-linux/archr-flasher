@@ -38,17 +38,19 @@ const path = require('node:path')
               if (cmd === 'start') {
                 window.jobs.push(args.request)
                 if (window.jobs.length === 1) await new Promise((done) => (window.finish = done))
+                if (window.jobs.length === 7) return 3
                 throw [
                   'usbTimeout:CSW:110',
                   'detached:DATA:19',
                   'sense:03/0C/02',
                   'phase:CSW_TAG',
                   'detached',
+                  'usbTransfer:DATA:71|5',
                 ][window.jobs.length - 1]
               }
               if (cmd === 'latest') throw 'network'
               if (args.action === 'pick') return { name: 'original.img.gz', ext: 'gz' }
-              return { demo: true, usb: true, readers: [device] }
+              return { demo: window.demo === true, usb: true, readers: [device] }
             },
           },
         }
@@ -56,9 +58,27 @@ const path = require('node:path')
       await p.goto('https://flasher.test/index.html')
       const action = (id) => p.locator('[data-action="' + id + '"]')
       const click = (id) => action(id).click()
+      await action('flash').waitFor()
+      assert.equal(await action('screen').count(), 0)
+      await click('flash')
+      await click('rg43h-pro')
+      await click('next')
+      assert.equal(await action('sample').count(), 0)
+      await click('local')
+      await click('next')
+      await action('usb-abc').waitFor()
+      assert.equal(await action('sim').count(), 0)
+      await click('usb-abc')
+      await click('next')
+      assert.match(await p.locator('main').innerText(), /RG43H PRO/)
+      await p.addInitScript(() => {
+        window.demo = true
+      })
+      await p.reload()
       await click('flash')
       assert.deepEqual(await p.locator('.g2 .card[data-action^="rg"]').allTextContents(), [
         'RG43V PRO',
+        'RG43H PRO',
         'RG52 MINI',
       ])
       assert.equal(await p.locator('.g2 .card small').count(), 2)
@@ -149,13 +169,20 @@ const path = require('node:path')
       if (locale === 'pt') assert.match(removed, /desconectado/i)
       assert.equal(await action('retry').count(), 0)
       if (locale === 'pt') {
-        for (const code of ['sense:03/0C/02', 'phase:CSW_TAG', 'detached']) {
+        for (const code of [
+          'sense:03/0C/02',
+          'phase:CSW_TAG',
+          'detached',
+          'DATA · errno 71 · Recuperado 5×',
+          'Recuperado 3×',
+        ]) {
           await click('reselect')
           await click('usb-abc')
           await click('next')
           await p.locator('[data-key=confirmed]').check()
           await click('write')
           await action('home').waitFor()
+          if (code === 'Recuperado 3×') await action('finish').waitFor()
           const text = await p.locator('main').innerText()
           assert.ok(text.includes(code))
           if (code !== 'detached') assert.doesNotMatch(text, /desconectado/i)

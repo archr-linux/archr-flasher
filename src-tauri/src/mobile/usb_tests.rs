@@ -37,6 +37,21 @@ struct Reader {
     waits: Vec<u64>,
     write_log: Vec<(usize, u8)>,
     cancelled: bool,
+    transport: std::collections::VecDeque<(u8, Phase, usize, &'static str)>,
+    resize: bool,
+    partial: bool,
+}
+
+impl Reader {
+    fn fault(&mut self, phase: Phase) -> Result<(), String> {
+        if let Some(&(op, when, pos, code)) = self.transport.front() {
+            if (op, when, pos) == (self.command, phase, self.pos) {
+                self.transport.pop_front();
+                return Err(code.into());
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Bulk for Reader {
@@ -56,6 +71,11 @@ impl Bulk for Reader {
             assert_eq!(self.command, 0x2a);
             assert_eq!(self.len, data.len());
             self.write_log.push((self.pos, self.tag[0]));
+            if self.partial {
+                let n = self.len / 2;
+                self.bytes[self.pos..self.pos + n].copy_from_slice(&data[..n]);
+            }
+            self.fault(phase)?;
             self.bytes[self.pos..self.pos + self.len].copy_from_slice(data);
             self.writes += 1;
             self.len = 0;
@@ -89,7 +109,7 @@ impl Bulk for Reader {
             }
             _ => panic!("unexpected command"),
         }
-        Ok(())
+        self.fault(phase)
     }
     fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<usize, String> {
         assert_eq!(
@@ -100,6 +120,7 @@ impl Bulk for Reader {
                 Phase::Data
             }
         );
+        self.fault(phase)?;
         if self.len == 0 {
             assert_eq!(data.len(), 13);
             data.fill(0);
@@ -153,8 +174,15 @@ impl Bulk for Reader {
         self.len = 0;
         Ok(data.len())
     }
+    fn reset_device(&mut self) -> Result<(), String> {
+        self.reset_recovery()
+    }
     fn reset_recovery(&mut self) -> Result<(), String> {
         self.resets += 1;
+        self.len = 0;
+        if self.resize {
+            self.bytes.truncate(self.bytes.len() - 512);
+        }
         if self.reset_error {
             return Err("usbTransfer:RESET:5".into());
         }
@@ -306,8 +334,18 @@ fn usb_original_release_round_trip() {
         bytes: vec![0; size as usize],
         ..Default::default()
     };
+    // Reproduce the observed failure around 4.53 GB on a release image.
+    let pos = 4_530_000_000u64 / CHUNK as u64 * CHUNK as u64;
+    let inject = pos < size;
+    if inject {
+        reader.partial = true;
+        reader.transport.extend([
+            (0x2a, Phase::Data, pos as usize, "usbTransfer:DATA:71"),
+            (0x28, Phase::Csw, pos as usize, "usbTransfer:CSW:71"),
+        ]);
+    }
     let mut last = (0, 0);
-    flash(
+    let recovered = flash(
         &mut reader,
         &target,
         &mut prepared.stream().unwrap(),
@@ -318,12 +356,13 @@ fn usb_original_release_round_trip() {
         },
     )
     .unwrap();
+    assert_eq!(recovered, if inject { 2 } else { 0 });
     assert_eq!(last, (3, size));
     assert_eq!(&reader.bytes[510..512], &[0x55, 0xaa]);
     println!("verified {size} bytes, {} writes", reader.writes);
 }
 
-fn exercise(reader: &mut Reader, target: &Target, image: &[u8]) -> Result<(), String> {
+fn exercise(reader: &mut Reader, target: &Target, image: &[u8]) -> Result<u8, String> {
     flash(
         reader,
         target,
@@ -449,5 +488,113 @@ fn usb_reads_sense_for_read_and_flush_errors() {
         let result = exercise(&mut r, &t, &image);
         assert_eq!(result.err().unwrap_or_default(), code);
         assert_eq!(r.requests, 1);
+    }
+}
+
+const CHUNK: usize = 128 * 1024;
+
+#[test]
+fn usb_recovers_partial_data_and_lost_status_without_skipping_bytes() {
+    let (mut r, t, image) = fixture();
+    r.partial = true;
+    r.transport.extend([
+        (0x2a, Phase::Data, CHUNK, "usbTransfer:DATA:71"),
+        (0x2a, Phase::Csw, CHUNK, "usbTransfer:CSW:32"),
+        (0x28, Phase::Data, CHUNK, "usbTransfer:DATA:84"),
+        (0x28, Phase::Csw, CHUNK, "usbTransfer:CSW:71"),
+    ]);
+    assert_eq!(exercise(&mut r, &t, &image).unwrap(), 4);
+    assert_eq!(r.resets, 4);
+    assert!(r.transport.is_empty());
+    assert_eq!(&r.bytes[..image.len()], image);
+    assert_eq!(r.write_log.len(), 11);
+    for i in 1..=3 {
+        assert_eq!(r.write_log[i].0, CHUNK);
+        assert_ne!(r.write_log[i].1, r.write_log[i - 1].1);
+    }
+}
+
+#[test]
+fn usb_transport_requires_the_expected_card_and_a_clean_recheck() {
+    for (case, expected) in [
+        (0, "replaced"),
+        (1, "replaced"),
+        (2, "usbTransfer:RESET:5"),
+        (3, "usbTransfer:DATA:71"),
+        (4, "cancel"),
+    ] {
+        let (mut r, t, image) = fixture();
+        r.transport
+            .push_back((0x2a, Phase::Data, CHUNK, "usbTransfer:DATA:71"));
+        match case {
+            0 => r.swap = true,
+            1 => r.resize = true,
+            2 => r.reset_error = true,
+            3 => r
+                .transport
+                .push_back((0x28, Phase::Data, 0, "usbTransfer:DATA:71")),
+            _ => r.cancelled = true,
+        }
+        assert_eq!(exercise(&mut r, &t, &image).unwrap_err(), expected);
+        assert_eq!(r.write_log.len(), 2);
+        assert_eq!(r.resets, usize::from(case != 4));
+    }
+}
+
+#[test]
+fn usb_no_reset_on_disconnect_cbw_flush_or_initial_probe() {
+    for fault in [
+        (0x2a, Phase::Data, CHUNK, "detached:DATA:19"),
+        (0x2a, Phase::Cbw, CHUNK, "usbTransfer:CBW:71"),
+        (0x28, Phase::Data, 0, "usbTransfer:DATA:71"),
+        (0x35, Phase::Csw, 8 * CHUNK, "usbTransfer:CSW:71"),
+        (0x2a, Phase::Data, CHUNK, "usbTransfer:DATA:5"),
+    ] {
+        let (mut r, t, image) = fixture();
+        r.transport.push_back(fault);
+        assert_eq!(exercise(&mut r, &t, &image).unwrap_err(), fault.3);
+        assert_eq!(r.resets, 0);
+    }
+}
+
+#[test]
+fn usb_transport_limits_cover_both_write_and_verification() {
+    for total in [false, true] {
+        let (mut r, t, image) = fixture();
+        if total {
+            for i in 0..9 {
+                r.transport
+                    .extend([(0x2a, Phase::Data, CHUNK * i, "usbTransfer:DATA:71"); 5]);
+            }
+            r.transport
+                .extend([(0x28, Phase::Csw, CHUNK, "usbTransfer:CSW:84"); 5]);
+            r.transport
+                .push_back((0x28, Phase::Data, 2 * CHUNK, "usbTransfer:DATA:71"));
+        } else {
+            r.transport
+                .extend([(0x2a, Phase::Data, CHUNK, "usbTransfer:DATA:71"); 6]);
+        }
+        let count = if total { 50 } else { 5 };
+        assert_eq!(
+            exercise(&mut r, &t, &image).unwrap_err(),
+            format!("usbTransfer:DATA:71|{count}")
+        );
+        assert_eq!(r.resets, count);
+        assert_eq!(r.flushed, total);
+    }
+}
+
+#[test]
+fn usb_first_chunk_can_fail_before_or_after_sector_zero_lands() {
+    for (phase, partial, code) in [
+        (Phase::Data, false, "usbTransfer:DATA:32"),
+        (Phase::Data, true, "usbTransfer:DATA:84"),
+        (Phase::Csw, false, "usbTransfer:CSW:71"),
+    ] {
+        let (mut reader, target, image) = fixture();
+        reader.partial = partial;
+        reader.transport.push_back((0x2a, phase, 0, code));
+        assert_eq!(exercise(&mut reader, &target, &image).unwrap(), 1);
+        assert_eq!(&reader.bytes[..image.len()], image);
     }
 }

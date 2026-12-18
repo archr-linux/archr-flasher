@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { illustration } from '../mobile/illustration.mjs'
 
 test('each supported console has its own shell and a matching Ellegance capture', () => {
-  const ids = ['original', 'clone', 'soysauce', 'g350', 'r36ultra', 'rg43v-pro', 'rg52-mini']
+  const ids = ['original', 'clone', 'soysauce', 'g350', 'r36ultra', 'rg43v-pro', 'rg43h-pro', 'rg52-mini']
   const seen = new Set()
   for (const id of ids) {
     const art = illustration(id)

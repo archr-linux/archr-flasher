@@ -10,6 +10,7 @@ pub(super) enum Phase {
 pub(super) trait Bulk {
     fn send(&mut self, phase: Phase, data: &[u8]) -> Result<(), String>;
     fn receive(&mut self, phase: Phase, data: &mut [u8]) -> Result<usize, String>;
+    fn reset_device(&mut self) -> Result<(), String>;
     fn reset_recovery(&mut self) -> Result<(), String>;
     fn retry_wait(&mut self, ms: u64) -> Result<(), String>;
 }
@@ -108,6 +109,7 @@ struct Session<'a, B> {
     target: &'a Target,
     fingerprint: String,
     tag: u32,
+    recoveries: u8,
 }
 impl<B: Bulk> Session<'_, B> {
     // USB Mass Storage Bulk-Only Transport. CBW and CSW are little
@@ -163,13 +165,53 @@ impl<B: Bulk> Session<'_, B> {
         })
     }
 
-    fn command(&mut self, cdb: &[u8], mut data: Data<'_>) -> Result<usize, String> {
+    fn command(&mut self, cdb: &[u8], data: Data<'_>) -> Result<usize, String> {
+        self.execute(cdb, data, false)
+    }
+
+    fn execute(
+        &mut self,
+        cdb: &[u8],
+        mut data: Data<'_>,
+        image_chunk: bool,
+    ) -> Result<usize, String> {
+        const MAX_PER_CHUNK: u8 = 5;
+        const MAX_PER_JOB: u8 = 50;
         const MAX_ATTEMPTS: u8 = 5;
+        let mut retries = 0;
         let op = cdb[0];
         let mut reset = false;
         let mut attempt = 1;
         loop {
-            match self.exchange(cdb, &mut data)? {
+            // Only the image READ/WRITE may restart after a bus error. A failed
+            // identity probe, REQUEST SENSE or flush must never trigger a replay.
+            let status = match self.exchange(cdb, &mut data) {
+                Ok(status) => status,
+                Err(code)
+                    if image_chunk
+                        && retries < MAX_PER_CHUNK
+                        && self.recoveries < MAX_PER_JOB
+                        && matches!(
+                            code.as_str(),
+                            "usbTransfer:DATA:71"
+                                | "usbTransfer:DATA:32"
+                                | "usbTransfer:DATA:84"
+                                | "usbTransfer:CSW:71"
+                                | "usbTransfer:CSW:32"
+                                | "usbTransfer:CSW:84"
+                        ) =>
+                {
+                    self.bus.retry_wait(0)?;
+                    self.bus.reset_device()?;
+                    self.bus.retry_wait(100)?;
+                    self.recheck(cdb, &data)?;
+                    retries += 1;
+                    self.recoveries += 1;
+                    continue;
+                }
+                Err(code) => return Err(code),
+            };
+            match status {
                 Status::Passed(n) => return Ok(n),
                 Status::Invalid(code) => {
                     if reset || attempt == MAX_ATTEMPTS {
@@ -201,16 +243,22 @@ impl<B: Bulk> Session<'_, B> {
                     self.bus.retry_wait(100 << (attempt - 1))?;
                 }
             }
-            if let Data::Out(bytes) = &data {
-                // A missing first status can mean sector zero was already written.
-                // No later chunk is allowed to change that sector.
-                let first = (cdb[2..6] == [0; 4]).then_some(&bytes[..512]);
-                self.check(first)?;
-                // Cancellation may have arrived while rechecking the reader.
-                self.bus.retry_wait(0)?;
+            if matches!(data, Data::Out(_)) {
+                self.recheck(cdb, &data)?;
             }
             attempt += 1;
         }
+    }
+
+    fn recheck(&mut self, cdb: &[u8], data: &Data<'_>) -> Result<(), String> {
+        // During the very first WRITE, a lost response can leave sector zero
+        // either untouched or already written. Only that WRITE may change it.
+        let first = match data {
+            Data::Out(bytes) if cdb[2..6] == [0; 4] => Some(&bytes[..512]),
+            _ => None,
+        };
+        self.check(first)?;
+        self.bus.retry_wait(0)
     }
 
     fn sense(&mut self) -> Result<Sense, String> {
@@ -233,7 +281,7 @@ impl<B: Bulk> Session<'_, B> {
             return Err("replaced".into());
         }
         let mut sector = [0; 512];
-        self.blocks(0, &mut sector, false)?;
+        self.command(&[0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0], Data::In(&mut sector))?;
         if first_write != Some(&sector[..])
             && format!("{:x}", Sha256::digest(sector)) != self.fingerprint
         {
@@ -247,12 +295,55 @@ impl<B: Bulk> Session<'_, B> {
         cdb[2..6].copy_from_slice(&((offset / 512) as u32).to_be_bytes());
         cdb[7..9].copy_from_slice(&((buf.len() / 512) as u16).to_be_bytes());
         let data = if write { Data::Out(buf) } else { Data::In(buf) };
-        self.command(&cdb, data)?;
+        self.execute(&cdb, data, true)?;
         if write && offset == 0 {
             self.fingerprint = format!("{:x}", Sha256::digest(&buf[..512]));
         }
         Ok(())
     }
+    fn run(
+        &mut self,
+        stream: &mut impl Read,
+        size: u64,
+        mut progress: impl FnMut(u8, u64) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.check(None)?;
+        let mut buf = vec![0; 128 * 1024];
+        let mut expected = Sha256::new();
+        let mut actual = Sha256::new();
+        for stage in [2, 3] {
+            let mut offset = 0;
+            progress(stage, 0)?;
+            while offset < size {
+                let n = (size - offset).min(buf.len() as u64) as usize;
+                let chunk = &mut buf[..n];
+                if stage == 2 {
+                    if stream.read_exact(chunk).is_err() {
+                        if offset > 0 {
+                            self.flush()?
+                        }
+                        return Err("invalid".into());
+                    }
+                    expected.update(&*chunk);
+                }
+                self.blocks(offset, chunk, stage == 2)?;
+                if stage == 3 {
+                    actual.update(&*chunk)
+                }
+                offset += n as u64;
+                let result = progress(stage, offset);
+                if stage == 2 && (offset == size || result.is_err()) {
+                    self.flush()?
+                }
+                result?;
+            }
+        }
+        if expected.finalize() != actual.finalize() {
+            return Err("verify".into());
+        }
+        Ok(())
+    }
+
     fn flush(&mut self) -> Result<(), String> {
         let mut cdb = [0; 10];
         cdb[0] = 0x35;
@@ -261,15 +352,15 @@ impl<B: Bulk> Session<'_, B> {
     }
 }
 
-// Every write starts at zero on a freshly checked device. Never resume
-// a physical card or replay an uncertain transfer after transport failure.
+// Every job starts at zero. Recovery stays inside a single chunk on the
+// same claimed descriptor, before either hash or progress advances again.
 pub(super) fn flash(
     bus: &mut impl Bulk,
     target: &Target,
     stream: &mut impl Read,
     size: u64,
-    mut progress: impl FnMut(u8, u64) -> Result<(), String>,
-) -> Result<(), String> {
+    progress: impl FnMut(u8, u64) -> Result<(), String>,
+) -> Result<u8, String> {
     if target.lun > 15 || size == 0 || size % 512 != 0 || size > target.capacity {
         return Err("capacity".into());
     }
@@ -278,40 +369,11 @@ pub(super) fn flash(
         target,
         fingerprint: target.fingerprint.clone(),
         tag: 0,
+        recoveries: 0,
     };
-    session.check(None)?;
-    let mut buf = vec![0; 128 * 1024];
-    let mut expected = Sha256::new();
-    let mut actual = Sha256::new();
-    for stage in [2, 3] {
-        let mut offset = 0;
-        progress(stage, 0)?;
-        while offset < size {
-            let n = (size - offset).min(buf.len() as u64) as usize;
-            let chunk = &mut buf[..n];
-            if stage == 2 {
-                if stream.read_exact(chunk).is_err() {
-                    if offset > 0 {
-                        session.flush()?
-                    }
-                    return Err("invalid".into());
-                }
-                expected.update(&*chunk);
-            }
-            session.blocks(offset, chunk, stage == 2)?;
-            if stage == 3 {
-                actual.update(&*chunk)
-            }
-            offset += n as u64;
-            let result = progress(stage, offset);
-            if stage == 2 && (offset == size || result.is_err()) {
-                session.flush()?
-            }
-            result?;
-        }
+    match session.run(stream, size, progress) {
+        Ok(()) => Ok(session.recoveries),
+        Err(code) if session.recoveries > 0 => Err(format!("{code}|{}", session.recoveries)),
+        Err(code) => Err(code),
     }
-    if expected.finalize() != actual.finalize() {
-        return Err("verify".into());
-    }
-    Ok(())
 }

@@ -5,5 +5,5 @@
     "security": { "csp": "default-src 'self' asset:; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'" },
     "windows": [{ "title": "ArcherOS Flasher" }]
   },
-  "bundle": { "android": { "minSdkVersion": 26, "versionCode": 1007001 }, "createUpdaterArtifacts": false }
+  "bundle": { "android": { "minSdkVersion": 26, "versionCode": 1007002 }, "createUpdaterArtifacts": false }
 }
