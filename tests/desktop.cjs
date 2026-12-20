@@ -35,7 +35,7 @@ const path = require('node:path')
               case 'get_locale':
                 return 'en'
               case 'get_version':
-                return '1.7.0'
+                return '1.7.1'
               case 'check_app_update':
                 return null
               case 'check_latest_release':

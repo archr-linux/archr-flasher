@@ -159,12 +159,15 @@ pub fn write_image_to_raw_fd(
         .map_err(|e| format!("err:write_failed seek 0: {}", e))?;
     dev.write_all(&zeros)
         .map_err(|e| format!("err:write_failed wiping first MB: {}", e))?;
+    // The true last MiB, its final sector included even on a card whose
+    // size is not a MiB multiple: a stale backup GPT header lives there
+    // (see tailwipe.rs).
     if let Some(size) = capacity
-        && size > 2 * MB {
-        let last_mb = (size / MB - 1) * MB;
-        dev.seek(SeekFrom::Start(last_mb))
+        && let Some((off, len)) = crate::tailwipe::tail_wipe_range(size, image_size, SECTOR) {
+        let tail = vec![0u8; len as usize];
+        dev.seek(SeekFrom::Start(off))
             .map_err(|e| format!("err:write_failed seek last MB: {}", e))?;
-        dev.write_all(&zeros)
+        dev.write_all(&tail)
             .map_err(|e| format!("err:write_failed wiping last MB: {}", e))?;
     }
     dev.seek(SeekFrom::Start(0))

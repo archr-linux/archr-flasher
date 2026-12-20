@@ -173,18 +173,22 @@ fn missing_image_does_not_zero_target() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_native_writer_verifies_file_target_without_wiping_unused_tail() {
+fn linux_native_writer_verifies_file_target_and_zeroes_only_the_last_mib() {
     let dir = tempfile::tempdir().unwrap();
     let image = dir.path().join("source.img");
     let target = dir.path().join("target.img");
     let progress = dir.path().join("progress");
     crate::test_support::valid_image(&image, 16 * 1024 * 1024 + 512);
     let bytes = fs::read(&image).unwrap();
-    fs::write(&target, vec![0xa5; 20 * 1024 * 1024]).unwrap();
+    let mib = 1024 * 1024;
+    fs::write(&target, vec![0xa5; 20 * mib]).unwrap();
     assert_eq!(helper(&image, &target, &progress), 0);
     let written = fs::read(&target).unwrap();
     assert!(written[..bytes.len()] == bytes);
-    assert_eq!(&written[written.len() - 1024..], &[0xa5; 1024]);
+    // The last MiB (a stale backup GPT lives there) is zeroed after the
+    // image; the unused space between them is left alone.
+    assert!(written[19 * mib..].iter().all(|&b| b == 0), "last MiB not zeroed");
+    assert!(written[17 * mib..19 * mib].iter().all(|&b| b == 0xa5), "middle touched");
 }
 
 #[test]

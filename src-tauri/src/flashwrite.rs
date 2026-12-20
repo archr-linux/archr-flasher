@@ -318,6 +318,25 @@ fn run(
     // Final fsync.
     device.sync_all()
         .map_err(|e| format!("final fsync: {}", e))?;
+
+    // Zero the end of the card: a stale backup GPT there turns the card
+    // into a hybrid MBR at the first boot (see tailwipe.rs). Only after
+    // the image is on the card and synced, never before it (the pre-pass
+    // wipes were dropped for cheap controllers, see flash_linux.rs), and
+    // outside the image's range. Best effort: a card whose tail cannot be
+    // written still boots.
+    let align = if direct { 4096 } else { 512 };
+    if let Some((off, len)) = crate::tailwipe::tail_wipe_range(capacity, image_size, align) {
+        let len = len as usize;
+        buf[..len].fill(0);
+        match device.seek(SeekFrom::Start(off))
+            .and_then(|_| device.write_all(&buf[..len]))
+            .and_then(|_| device.sync_all())
+        {
+            Ok(()) => eprintln!("  tail wiped: {} bytes at {}", len, off),
+            Err(e) => eprintln!("  tail wipe failed at {}: {}", off, e),
+        }
+    }
     let elapsed = started.elapsed();
     let mb_per_s = (written as f64 / (1024.0 * 1024.0)) / elapsed.as_secs_f64();
     eprintln!("  write done: {} bytes in {:.1}s ({:.1} MiB/s)",

@@ -8,6 +8,7 @@ mod console;
 mod github;
 mod overlay;
 mod preflight;
+mod tailwipe;
 mod image_cache;
 #[cfg(test)]
 mod test_support;

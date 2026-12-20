@@ -495,7 +495,7 @@ pub fn write_image(
     let volume_locks = lock_and_dismount_volumes(disk, diag);
 
     write_progress(progress_path, "STAGE:writing");
-    let (write_hash, retried) = match write_pass(device, &mut image.file, image_size, progress_path, diag) {
+    let (write_hash, retried) = match write_pass(device, &mut image.file, image_size, capacity as u64, progress_path, diag) {
         Ok((h, retried)) => {
             diag.push_str(&format!("write pass done, sha256 {}\n", h));
             (h, retried)
@@ -544,6 +544,7 @@ fn write_pass(
     device: &str,
     image: &mut File,
     image_size: u64,
+    capacity: u64,
     progress_path: &str,
     diag: &mut DiagLog,
 ) -> Result<(String, bool), String> {
@@ -604,6 +605,21 @@ fn write_pass(
 
         written += filled as u64;
         write_progress(progress_path, &written.to_string());
+    }
+
+    // Zero the end of the card: a stale backup GPT there turns the card
+    // into a hybrid MBR at the first boot (see tailwipe.rs). Best effort
+    // and outside the session's retries: a card whose tail cannot be
+    // written still boots.
+    if let Some((off, len)) = crate::tailwipe::tail_wipe_range(capacity, image_size, SECTOR) {
+        use crate::windows_write::Disk;
+        let len = len as usize;
+        buf[..len].fill(0);
+        match writer.seek(off).and_then(|_| writer.write(&buf[..len])) {
+            Ok(n) if n == len => writer.diag.push_str(&format!("tail wiped: {len} bytes at {off}\n")),
+            Ok(n) => writer.diag.push_str(&format!("tail wipe short: {n} of {len} bytes at {off}\n")),
+            Err(e) => writer.diag.push_str(&format!("tail wipe failed at {off}: win {e}\n")),
+        }
     }
 
     session.finish(&mut writer, written, &head.as_mut_slice()[..head_size])?;
