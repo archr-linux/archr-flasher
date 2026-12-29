@@ -6,7 +6,9 @@
 //! from the web generator and a `variant` marker on the boot partition.
 //! Soysauce boots the original image with extlinux.conf.soysauce, the
 //! BatleXP G350 the clone image with extlinux.conf.g350, the R36 Ultra
-//! (GR36-MB board) the original image with extlinux.conf.eeclone.
+//! (GR36-MB board) the original image with extlinux.conf.eeclone, and the
+//! XiFan XF35H the clone image with extlinux.conf.xf35h (its own device
+//! tree carries the screen, so it takes no overlay).
 //!
 //! AISLPC (RK3562): one image for every model. Each screen has its own
 //! device tree and its own extlinux.conf.<board> on the boot partition;
@@ -30,7 +32,7 @@ pub fn is_aislpc(console: &str) -> bool {
 pub fn image_family(console: &str) -> Option<&'static str> {
     match console {
         "original" | "soysauce" | "r36ultra" => Some(FAMILY_ORIGINAL),
-        "clone" | "g350" => Some(FAMILY_CLONE),
+        "clone" | "g350" | "xf35h" => Some(FAMILY_CLONE),
         FAMILY_AISLPC => Some(FAMILY_AISLPC),
         c if is_aislpc(c) => Some(FAMILY_AISLPC),
         _ => None,
@@ -39,7 +41,17 @@ pub fn image_family(console: &str) -> Option<&'static str> {
 
 /// Consoles the flash command accepts.
 pub fn is_known_console(console: &str) -> bool {
-    matches!(console, "original" | "clone" | "soysauce" | "g350" | "r36ultra") || is_aislpc(console)
+    matches!(
+        console,
+        "original" | "clone" | "soysauce" | "g350" | "r36ultra" | "xf35h"
+    ) || is_aislpc(console)
+}
+
+/// Consoles whose device tree already carries the screen take no panel
+/// overlay: the AISLPC boards, and the XF35H, whose extlinux.conf.xf35h
+/// has no FDTOVERLAYS line.
+pub fn takes_overlay(console: &str) -> bool {
+    !is_aislpc(console) && console != "xf35h"
 }
 
 /// The R36S family keeps its `variant` marker on the boot partition.
@@ -89,6 +101,16 @@ pub fn extlinux_switch(console: &str) -> Option<ExtlinuxSwitch> {
             backup: true,
         });
     }
+    // The XF35H reads the same ADC as other clones, so U-Boot never picks
+    // its device tree. Released clone images ship neither the DTB in /flash
+    // nor the config: bundled_boot_files adds both first.
+    if console == "xf35h" {
+        return Some(ExtlinuxSwitch {
+            source: "extlinux.conf.xf35h".into(),
+            required: true,
+            backup: true,
+        });
+    }
     if is_aislpc(console) {
         return Some(ExtlinuxSwitch {
             source: format!("extlinux.conf.{}", console),
@@ -118,22 +140,34 @@ const R36ULTRA_FILES: &[BootFile] = &[
     },
 ];
 
+const XF35H_FILES: &[BootFile] = &[
+    BootFile {
+        path: "dtbs/rk3326-gameconsole-xf35h.dtb",
+        bytes: include_bytes!("../assets/xf35h/rk3326-gameconsole-xf35h.dtb"),
+    },
+    BootFile {
+        path: "extlinux/extlinux.conf.xf35h",
+        bytes: include_bytes!("../assets/xf35h/extlinux.conf.xf35h"),
+    },
+];
+
 /// Boot files to add when missing, before the extlinux switch.
 pub fn bundled_boot_files(console: &str) -> &'static [BootFile] {
     match console {
         "r36ultra" => R36ULTRA_FILES,
+        "xf35h" => XF35H_FILES,
         _ => &[],
     }
 }
 
 /// Refuse a flash request the console cannot boot: an unknown console, or
-/// a panel overlay for an AISLPC board (those take no overlay at all; the
-/// screen comes from the board's device tree).
+/// a panel overlay for a console that takes none (AISLPC boards and the
+/// XF35H: the screen comes from the console's own device tree).
 pub fn check_flash_request(console: &str, overlay_path: &str) -> Result<(), String> {
     if !is_known_console(console) {
         return Err(format!("Unknown console '{}'", console));
     }
-    if is_aislpc(console) && !overlay_path.trim().is_empty() {
+    if !takes_overlay(console) && !overlay_path.trim().is_empty() {
         return Err(format!("{} takes no panel overlay", console));
     }
     Ok(())
@@ -187,6 +221,7 @@ mod tests {
         assert_eq!(pick(RELEASE_3_1_1, "clone"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
         assert_eq!(pick(RELEASE_3_1_1, "g350"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
         assert_eq!(pick(RELEASE_3_1_1, "r36ultra"), Some("ArchR-R36S.aarch64-20261201-original.img.gz"));
+        assert_eq!(pick(RELEASE_3_1_1, "xf35h"), Some("ArchR-R36S.aarch64-20261201-clone.img.gz"));
     }
 
     #[test]
@@ -229,6 +264,8 @@ mod tests {
         assert!(!is_known_console("rg43v-pro-1024x600"), "no such official model");
         assert!(is_known_console("g350"));
         assert!(is_known_console("r36ultra"));
+        assert!(is_known_console("xf35h"));
+        assert_eq!(image_family("xf35h"), Some(FAMILY_CLONE));
         assert!(is_known_console("rg43h-pro"));
         assert_eq!(image_family("rg43h-pro"), Some(FAMILY_AISLPC));
     }
@@ -247,6 +284,8 @@ mod tests {
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.g350", true, true));
         let s = extlinux_switch("r36ultra").unwrap();
         assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.eeclone", true, true));
+        let s = extlinux_switch("xf35h").unwrap();
+        assert_eq!((s.source.as_str(), s.required, s.backup), ("extlinux.conf.xf35h", true, true));
         assert!(extlinux_switch("rg43v-pro-1024x600").is_none(), "no such official model");
     }
 
@@ -257,6 +296,20 @@ mod tests {
         assert!(check_flash_request("rg52-mini", "/home/u/mipi-panel.dtbo").is_err());
         assert!(check_flash_request("original", "/home/u/mipi-panel.dtbo").is_ok());
         assert!(check_flash_request("aislpc", "").is_err());
+    }
+
+    #[test]
+    fn xf35h_takes_no_overlay_but_writes_the_variant_marker() {
+        assert!(!takes_overlay("xf35h"));
+        assert!(check_flash_request("xf35h", "").is_ok());
+        assert!(check_flash_request("xf35h", "/home/u/mipi-panel.dtbo").is_err());
+        assert!(writes_variant_file("xf35h"));
+        for console in ["original", "clone", "soysauce", "g350", "r36ultra"] {
+            assert!(takes_overlay(console), "{console}");
+        }
+        for board in AISLPC_BOARDS {
+            assert!(!takes_overlay(board));
+        }
     }
 
     #[test]
@@ -271,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn only_r36ultra_bundles_boot_files() {
+    fn only_r36ultra_and_xf35h_bundle_boot_files() {
         let files = bundled_boot_files("r36ultra");
         let paths: Vec<_> = files.iter().map(|f| f.path).collect();
         assert_eq!(paths, ["dtbs/rk3326-gameconsole-eeclone.dtb", "extlinux/extlinux.conf.eeclone"]);
@@ -285,5 +338,23 @@ mod tests {
         for console in ["original", "clone", "soysauce", "g350", "rg43v-pro", "rg43h-pro", "rg52-mini"] {
             assert!(bundled_boot_files(console).is_empty(), "{console}");
         }
+    }
+
+    #[test]
+    fn xf35h_bundles_its_dtb_and_a_config_with_only_that_dtb() {
+        let files = bundled_boot_files("xf35h");
+        let paths: Vec<_> = files.iter().map(|f| f.path).collect();
+        assert_eq!(paths, ["dtbs/rk3326-gameconsole-xf35h.dtb", "extlinux/extlinux.conf.xf35h"]);
+        // U-Boot must load exactly this DTB: no FDTDIR to fall back on and
+        // no panel overlay on top of it.
+        let conf = std::str::from_utf8(files[1].bytes).unwrap();
+        assert!(conf.contains("\n  FDT /dtbs/rk3326-gameconsole-xf35h.dtb\n"), "{conf}");
+        assert!(!conf.contains("FDTDIR"), "{conf}");
+        assert!(!conf.contains("FDTOVERLAYS"), "{conf}");
+        assert!(!conf.contains("@EXTRA_CMDLINE@"), "{conf}");
+        assert!(conf.contains("uboot.hwid_adc=${hwid_adc}"), "{conf}");
+        let dtb = files[0].bytes;
+        assert_eq!(&dtb[..4], &[0xd0, 0x0d, 0xfe, 0xed], "not a DTB");
+        assert!(dtb.windows(11).any(|w| w == b"XiFan XF35H"), "not the XF35H device tree");
     }
 }

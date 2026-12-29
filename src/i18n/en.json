@@ -22,6 +22,8 @@
   "g350_desc": "Clone image",
   "r36ultra_name": "R36 Ultra",
   "r36ultra_desc": "Original image",
+  "xf35h_name": "XiFan XF35H",
+  "xf35h_desc": "Clone image",
   "select_image": "Select image",
   "no_image": "No image selected",
   "image_variant_mismatch": "This image is for {image}, but {console} is selected. Download the image for {console} or choose the right console.",

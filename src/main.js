@@ -58,6 +58,8 @@ const CONSOLES = {
   soysauce: { family: 'original', name: () => t('soysauce_name') },
   g350: { family: 'clone', name: () => t('g350_name') },
   r36ultra: { family: 'original', name: () => t('r36ultra_name') },
+  // The XF35H device tree carries its screen: no panel overlay step.
+  xf35h: { family: 'clone', name: () => t('xf35h_name'), overlay: false },
   'rg43v-pro': { family: 'aislpc', name: () => 'RG43V PRO' },
   'rg43h-pro': { family: 'aislpc', name: () => 'RG43H PRO' },
   'rg52-mini': { family: 'aislpc', name: () => 'RG52 MINI' },
@@ -69,6 +71,9 @@ function familyOf(id) {
 }
 function isAislpc(id) {
   return familyOf(id) === 'aislpc'
+}
+function takesOverlay(id) {
+  return !isAislpc(id) && CONSOLES[id]?.overlay !== false
 }
 function consoleName(id) {
   return CONSOLES[id] ? CONSOLES[id].name() : String(id)
@@ -223,7 +228,7 @@ const basename = (path) => path.split(/[/\\]/).pop()
 const size = (n) =>
   (n / 1e9).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 2 }) + ' GB'
 const model = () => consoleName(selectedConsole)
-const flow = () => (isAislpc(selectedConsole) ? [1, 2, 4, 5] : [1, 2, 3, 4, 5])
+const flow = () => (takesOverlay(selectedConsole) ? [1, 2, 3, 4, 5] : [1, 2, 4, 5])
 const remote = () => ({ variant: familyOf(selectedConsole) })
 const releaseName = () => (release ? 'ArcherOS ' + release.version : 'ArcherOS')
 const diskName = (d) => d?.name.replace(' (' + d.size_human + ')', '') || ''
@@ -259,6 +264,7 @@ function render() {
       const subtitles = {
         g350: tr('clone'),
         r36ultra: tr('original'),
+        xf35h: tr('clone'),
       }
       content = models(
         Object.fromEntries(Object.keys(CONSOLES).map((key) => [key, [consoleName(key), subtitles[key]]])),
@@ -332,7 +338,7 @@ function render() {
         heading('confirm') +
         rows([
           ...summary,
-          ...(isAislpc(id) ? [] : [[tr('screen'), skip ? tr('skip') : basename(dtbo)]]),
+          ...(takesOverlay(id) ? [[tr('screen'), skip ? tr('skip') : basename(dtbo)]] : []),
           ...device,
         ]) +
         check('verify', tr('verify'), verify) +
@@ -506,7 +512,7 @@ async function next() {
   if (page === 2 && !release) void preview()
 }
 async function write() {
-  if (page !== 5 || !selectedDisk || !imagePath || (!isAislpc(selectedConsole) && !dtbo && !skip)) return
+  if (page !== 5 || !selectedDisk || !imagePath || (takesOverlay(selectedConsole) && !dtbo && !skip)) return
   const mismatch = imageMismatch(imagePath)
   if (mismatch) {
     notice = mismatch
@@ -528,7 +534,7 @@ async function write() {
     await invoke('flash_image', {
       imagePath,
       device: selectedDisk.device,
-      overlayPath: isAislpc(selectedConsole) || skip ? '' : dtbo,
+      overlayPath: !takesOverlay(selectedConsole) || skip ? '' : dtbo,
       variant: selectedConsole,
       verify,
     })

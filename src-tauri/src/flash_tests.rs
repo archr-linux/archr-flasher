@@ -607,6 +607,52 @@ fn r36ultra_keeps_the_image_own_eeclone_files() {
     assert_eq!(boot_file(&image, "extlinux/extlinux.conf.bak"), b"default config");
 }
 
+// ---- XF35H: clone image, its own DTB, extlinux.conf.xf35h ----
+
+#[test]
+fn xf35h_adds_missing_files_and_switches_without_an_overlay() {
+    // Released clone images ship neither file in /flash: the bundled ones
+    // go in, then extlinux.conf becomes the XF35H config with a backup.
+    let dir = tempfile::tempdir().unwrap();
+    let image = boot_image(dir.path());
+    let mut want = boot_tree(&image);
+    patch_boot_partition(&image, Path::new(""), "xf35h").unwrap();
+    let files = crate::console::bundled_boot_files("xf35h");
+    for f in files {
+        want.insert(f.path.into(), f.bytes.to_vec());
+    }
+    want.insert("variant".into(), b"xf35h".to_vec());
+    want.insert("extlinux/extlinux.conf.bak".into(), b"default config".to_vec());
+    want.insert("extlinux/extlinux.conf".into(), files[1].bytes.to_vec());
+    assert_eq!(boot_tree(&image), want);
+}
+
+#[test]
+fn xf35h_keeps_the_image_own_files() {
+    // A newer image carrying its own DTB and config wins.
+    let dir = tempfile::tempdir().unwrap();
+    let image = boot_image(dir.path());
+    {
+        let img = OpenOptions::new().read(true).write(true).open(&image).unwrap();
+        let slice = fscommon::StreamSlice::new(img, BOOT_START, BOOT_START + BOOT_SIZE).unwrap();
+        let fat = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
+        let root = fat.root_dir();
+        root.create_dir("dtbs").unwrap()
+            .create_file("rk3326-gameconsole-xf35h.dtb").unwrap()
+            .write_all(b"image dtb").unwrap();
+        root.open_dir("extlinux").unwrap()
+            .create_file("extlinux.conf.xf35h").unwrap()
+            .write_all(b"image xf35h config").unwrap();
+        drop(root);
+        fat.unmount().unwrap();
+    }
+    patch_boot_partition(&image, Path::new(""), "xf35h").unwrap();
+    assert_eq!(boot_file(&image, "dtbs/rk3326-gameconsole-xf35h.dtb"), b"image dtb");
+    assert_eq!(boot_file(&image, "extlinux/extlinux.conf.xf35h"), b"image xf35h config");
+    assert_eq!(boot_file(&image, "extlinux/extlinux.conf"), b"image xf35h config");
+    assert_eq!(boot_file(&image, "extlinux/extlinux.conf.bak"), b"default config");
+}
+
 #[test]
 fn windows_requires_the_selected_config_and_its_device_tree_before_writing() {
     let dir = tempfile::tempdir().unwrap();
@@ -641,7 +687,7 @@ fn windows_boot_preflight_keeps_the_ultra_fallback_and_optional_soysauce() {
     let dir = tempfile::tempdir().unwrap();
     let path = boot_image(dir.path());
     let mut file = File::open(&path).unwrap();
-    for variant in ["r36ultra","soysauce","original","clone"] {
+    for variant in ["r36ultra", "xf35h", "soysauce", "original", "clone"] {
         crate::windows_boot::check(&mut file, variant).unwrap();
         assert_eq!(file.stream_position().unwrap(), 0);
     }

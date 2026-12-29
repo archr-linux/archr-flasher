@@ -35,7 +35,7 @@ const path = require('node:path')
               case 'get_locale':
                 return 'en'
               case 'get_version':
-                return '1.7.1'
+                return '1.7.2'
               case 'check_app_update':
                 return null
               case 'check_latest_release':
@@ -71,9 +71,23 @@ const path = require('node:path')
       'RG43H PRO',
       'RG52 MINI',
     ])
-    assert.equal(await p.locator('.g2 .card small').count(), 2)
+    assert.equal(await p.locator('.g2 .card small').count(), 3)
     assert.equal(await action('g350').locator('small').innerText(), 'Clone image')
     assert.equal(await action('r36ultra').locator('small').innerText(), 'Original image')
+    assert.equal(await action('xf35h').locator('strong').innerText(), 'XiFan XF35H')
+    assert.equal(await action('xf35h').locator('small').innerText(), 'Clone image')
+    // Its device tree carries the screen: the panel step is skipped.
+    await click('xf35h')
+    assert.equal(await p.locator('.unit').getAttribute('data-model'), 'xf35h')
+    await click('next')
+    await p.evaluate(() => (window.file = '/tmp/ArcherOS-clone.img.gz'))
+    await click('local')
+    assert.equal(await action('local').getAttribute('aria-pressed'), 'true')
+    await click('next')
+    assert.equal(await action('disk-0').count(), 1)
+    assert.equal(await action('panel').count(), 0)
+    await click('back')
+    await click('back')
     await click('rg43h-pro')
     assert.equal(await p.locator('.unit').getAttribute('data-model'), 'rg43h-pro')
     await click('next')

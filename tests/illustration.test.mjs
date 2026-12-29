@@ -21,6 +21,12 @@ test('each supported console has its own shell and a matching Ellegance capture'
   }
   assert.equal(seen.size, ids.length)
 })
+test('the XF35H previews the clone shell until it has its own art', () => {
+  const art = illustration('xf35h')
+  assert.equal(art.id, 'xf35h')
+  assert.equal(art.shell, illustration('clone').shell)
+  assert.deepEqual(art.size, [640, 480])
+})
 test('unknown or missing consoles preview the original without accepting a file path', () => {
   for (const id of [undefined, null, '', 'constructor', '__proto__', '../bad'])
     assert.equal(illustration(id), illustration('original'))
