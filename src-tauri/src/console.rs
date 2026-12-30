@@ -140,6 +140,10 @@ const R36ULTRA_FILES: &[BootFile] = &[
     },
 ];
 
+// The XF35H device tree without its rumble motor: the motor is a pwm-gpio
+// PWM, a driver the released images' kernels lack, and the joypad waits
+// for that PWM forever (no buttons). The first update brings a kernel that
+// has it and replaces this file with the full device tree.
 const XF35H_FILES: &[BootFile] = &[
     BootFile {
         path: "dtbs/rk3326-gameconsole-xf35h.dtb",
