@@ -1040,7 +1040,19 @@ mod tests {
         let disk: u32 = std::env::var("ARCHR_TEST_DISK").unwrap().parse().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("card.img");
-        crate::test_support::archr_boot_image(&path);
+        // An ArcherOS partition table and no zeros after it.
+        let mut bytes: Vec<u8> = (0..32usize << 20).map(|i| (i % 251) as u8 + 1).collect();
+        bytes[446..510].fill(0);
+        for (i, (kind, first, count)) in
+            [(0x0cu8, 2048u32, 40960u32), (0x83, 43008, 8192), (0x83, 51200, 8192)].into_iter().enumerate()
+        {
+            let entry = &mut bytes[446 + i * 16..462 + i * 16];
+            entry[4] = kind;
+            entry[8..12].copy_from_slice(&first.to_le_bytes());
+            entry[12..16].copy_from_slice(&count.to_le_bytes());
+        }
+        bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
+        std::fs::write(&path, &bytes).unwrap();
         let mut image =
             crate::preflight::PreparedImage::from_file(File::open(&path).unwrap(), path.clone())
                 .unwrap();
