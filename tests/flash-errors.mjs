@@ -16,6 +16,7 @@ const cases = [
   ['err:verify_read (offset 0: Input/output error)', 'error_verify_read'],
   ['verify_failed (Verifying write failed.)', 'error_verify_failed'],
   ['err:device_busy (write win 5, offset 0)', 'error_device_busy'],
+  ['err:folder_protection (write win 5, offset 0)', 'error_folder_protection'],
   ['err:write_protected (write win 19, offset 0)', 'error_write_protected'],
   ['err:image_no_board_config extlinux/extlinux.conf.g350 (missing DTB)', 'error_no_board_config'],
   ['err:card_in_use sdb1', 'error_card_in_use'],

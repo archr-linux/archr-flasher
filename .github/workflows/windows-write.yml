@@ -68,7 +68,12 @@ jobs:
           reg query "HKLM\SOFTWARE\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access"
           $disk = (Get-Disk | Where-Object Size -eq 256MB).Number
           $env:ARCHR_TEST_DISK = $disk
+          $out = cargo test writes_a_disk_whose_volume_has_no_letter -- --ignored --nocapture 2>&1 | Out-String
+          $out
+          if ($out -notmatch 'write pass failed: err:folder_protection \(write win 5, offset 0\)') { throw 'the refusal was not explained' }
+          # What the message tells the user to do.
+          $exe = [regex]::Match($out, 'controlled folder access: 1, program: (.+?)\r?\n').Groups[1].Value
+          Add-MpPreference -ControlledFolderAccessAllowedApplications $exe
+          Start-Sleep 5
           cargo test writes_a_disk_whose_volume_has_no_letter -- --ignored --nocapture
-          "write exit: $LASTEXITCODE"
-          Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 8 | Format-List Id, Message
-          exit 0
+          exit $LASTEXITCODE

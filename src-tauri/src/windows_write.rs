@@ -15,6 +15,18 @@ pub(crate) fn failure(op: &str, code: u32, offset: u64) -> String {
     format!("err:{key} ({op} win {code}, offset {offset})")
 }
 
+/// Windows' "Controlled folder access" refuses an unknown program's writes to
+/// a disk's first sectors with the code of a busy card. `mode` is its
+/// EnableControlledFolderAccess: 1 blocks, 3 blocks only disk writes; the
+/// others (off, audits) refuse nothing.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn explain(error: String, mode: Option<u32>) -> String {
+    if matches!(mode, Some(1 | 3)) && error.starts_with("err:device_busy (write win 5,") {
+        return error.replacen("device_busy", "folder_protection", 1);
+    }
+    error
+}
+
 pub(crate) trait Disk {
     fn write(&mut self, bytes: &[u8]) -> Result<usize, u32>;
     fn seek(&mut self, offset: u64) -> Result<(), u32>;
@@ -196,6 +208,24 @@ mod tests {
             );
             assert_eq!(disk.calls.len(), 1);
             assert_eq!(disk.seeks.len(), usize::from(fail_seek));
+        }
+    }
+
+    #[test]
+    fn a_write_windows_ransomware_protection_refused_says_so() {
+        let refused = failure("write", 5, 0);
+        for mode in [1, 3] {
+            assert_eq!(
+                explain(refused.clone(), Some(mode)),
+                "err:folder_protection (write win 5, offset 0)"
+            );
+        }
+        // Off, only auditing, or unknown: it refused nothing.
+        for mode in [None, Some(0), Some(2), Some(4)] {
+            assert_eq!(explain(refused.clone(), mode), refused);
+        }
+        for other in [failure("write", 32, 0), failure("write", 19, 0), failure("flush", 5, 0)] {
+            assert_eq!(explain(other.clone(), Some(1)), other);
         }
     }
 

@@ -74,6 +74,19 @@ struct StorageDeviceNumber {
     partition_number: c_ulong,
 }
 
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegGetValueW(
+        h_key: Handle,
+        lp_sub_key: *const u16,
+        lp_value: *const u16,
+        dw_flags: u32,
+        pdw_type: *mut u32,
+        pv_data: *mut c_void,
+        pcb_data: *mut u32,
+    ) -> i32;
+}
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateFileW(
@@ -419,6 +432,31 @@ fn lock_and_dismount_volumes(disk: u32, diag: &mut DiagLog) -> Vec<OwnedHandle> 
     held
 }
 
+/// The mode of Windows' ransomware protection ("Controlled folder access"),
+/// the one a company's policy sets before the user's own.
+fn controlled_folder_access() -> Option<u32> {
+    const HKEY_LOCAL_MACHINE: Handle = 0x8000_0002_u32 as i32 as isize;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    const KEY: &str = r"Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access";
+    [r"SOFTWARE\Policies\Microsoft", r"SOFTWARE\Microsoft"].iter().find_map(|root| {
+        let mut mode = 0u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: NUL-terminated names and an output of the size given.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                wide(&format!(r"{root}\{KEY}")).as_ptr(),
+                wide("EnableControlledFolderAccess").as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut mode as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        (status == 0).then_some(mode)
+    })
+}
+
 /// Ask Windows to re-read the partition table so the boot partition
 /// re-enumerates and can be mounted by the post-write config step.
 fn rescan_disk(device: &str) {
@@ -551,7 +589,14 @@ pub fn write_image(
             (h, retried)
         }
         Err(e) => {
+            let mode = controlled_folder_access();
+            let e = crate::windows_write::explain(e, mode);
             diag.push_str(&format!("write pass failed: {}\n", e));
+            diag.push_str(&format!(
+                "controlled folder access: {}, program: {}\n",
+                mode.map_or("not set".into(), |m| m.to_string()),
+                std::env::current_exe().unwrap_or_default().display()
+            ));
             return Err(e);
         }
     };

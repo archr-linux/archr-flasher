@@ -170,6 +170,7 @@ function translateError(msg) {
     [/err:image_no_board_config/i, 'error_no_board_config'],
     [/err:verify_read/i, 'error_verify_read'],
     [/err:write_protected/i, 'error_write_protected'],
+    [/err:folder_protection/i, 'error_folder_protection'],
     [/err:device_busy/i, 'error_device_busy'],
     [/err:card_in_use/i, 'error_card_in_use'],
     [/err:media/i, 'error_media'],
