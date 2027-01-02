@@ -1,0 +1,49 @@
+# Writes a real (virtual) disk with the Windows writer: what the unit tests
+# cannot show is which volumes Windows defends.
+name: Windows write
+
+on:
+  push:
+    branches: ['fix/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  write:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - name: Unit tests
+        working-directory: src-tauri
+        run: cargo test
+      - name: Write a disk whose volume has no drive letter
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          $vhd = "$env:RUNNER_TEMP\card.vhd"
+          @"
+          create vdisk file="$vhd" maximum=256 type=fixed
+          select vdisk file="$vhd"
+          attach vdisk
+          create partition primary
+          format fs=fat32 quick label=CARD
+          assign letter=S
+          "@ | Set-Content "$env:RUNNER_TEMP\make.txt"
+          diskpart /s "$env:RUNNER_TEMP\make.txt"
+          $part = Get-Partition -DriveLetter S
+          $volume = ($part | Get-Volume).UniqueId
+          Set-Content S:\file.txt 'mounted'
+          mountvol S: /D
+          # In use again, through its own name: mounted, and without a letter.
+          [IO.File]::WriteAllText("${volume}again.txt", 'mounted')
+          Get-Partition -DiskNumber $part.DiskNumber | Format-List DriveLetter, AccessPaths, Size
+          $env:ARCHR_TEST_DISK = $part.DiskNumber
+          cargo test writes_a_disk_whose_volume_has_no_letter -- --ignored --nocapture
+          exit $LASTEXITCODE

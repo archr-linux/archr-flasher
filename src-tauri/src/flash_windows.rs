@@ -1027,3 +1027,41 @@ try {{
 "#
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Erases the disk ARCHR_TEST_DISK: only for the virtual one that
+    /// .github/workflows/windows-write.yml makes.
+    #[test]
+    #[ignore]
+    fn writes_a_disk_whose_volume_has_no_letter() {
+        let disk: u32 = std::env::var("ARCHR_TEST_DISK").unwrap().parse().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("card.img");
+        // One partition at 1 MiB, in the 32 MiB of an image without zeros.
+        let mut bytes: Vec<u8> = (0..32usize << 20).map(|i| (i % 251) as u8 + 1).collect();
+        bytes[446..512].fill(0);
+        bytes[450] = 0x0c;
+        bytes[454..458].copy_from_slice(&2048u32.to_le_bytes());
+        bytes[458..462].copy_from_slice(&40960u32.to_le_bytes());
+        bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
+        std::fs::write(&path, &bytes).unwrap();
+        let mut image =
+            crate::preflight::PreparedImage::from_file(File::open(&path).unwrap(), path.clone())
+                .unwrap();
+        let progress = dir.path().join("progress");
+        let mut diag = DiagLog::new();
+        let result = write_image(
+            &format!(r"\\.\PhysicalDrive{disk}"),
+            &mut image,
+            progress.to_str().unwrap(),
+            true,
+            &mut diag,
+        );
+        drop(diag);
+        println!("{}", std::fs::read_to_string(crate::diaglog::log_path()).unwrap_or_default());
+        assert_eq!(result, Ok(()));
+    }
+}
