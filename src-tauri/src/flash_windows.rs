@@ -63,6 +63,7 @@ const ERROR_WRITE_PROTECT: u32 = 19;
 const ERROR_SHARING_VIOLATION: u32 = 32;
 
 const FILE_BEGIN: u32 = 0;
+const FILE_DEVICE_DISK: c_ulong = 7;
 
 // STORAGE_DEVICE_NUMBER (winioctl.h): identifies which physical disk a
 // volume lives on, so we can find every volume belonging to our target.
@@ -117,7 +118,15 @@ unsafe extern "system" {
     fn FlushFileBuffers(h_file: Handle) -> i32;
     fn CloseHandle(h_object: Handle) -> i32;
     fn GetLastError() -> u32;
-    fn GetLogicalDrives() -> u32;
+    fn FindFirstVolumeW(lpsz_volume_name: *mut u16, cch_buffer_length: u32) -> Handle;
+    fn FindNextVolumeW(h_find_volume: Handle, lpsz_volume_name: *mut u16, cch_buffer_length: u32) -> i32;
+    fn FindVolumeClose(h_find_volume: Handle) -> i32;
+    fn GetVolumePathNamesForVolumeNameW(
+        lpsz_volume_name: *const u16,
+        lpsz_volume_path_names: *mut u16,
+        cch_buffer_length: u32,
+        lpcch_return_length: *mut u32,
+    ) -> i32;
     fn DeleteVolumeMountPointW(lpsz_volume_mount_point: *const u16) -> i32;
 }
 
@@ -281,6 +290,42 @@ fn ioctl(h: Handle, code: u32) -> bool {
     }
 }
 
+/// Every volume Windows knows, as `\\?\Volume{...}\`, with the letters and
+/// folders it is mounted at. By letter alone a volume that lost its own (a
+/// flash stopped half way takes them off) is never found, never locked, and
+/// Windows then denies the write (issues #32, #33).
+fn volumes() -> Vec<(String, Vec<String>)> {
+    let text = |w: &[u16]| String::from_utf16_lossy(&w[..w.iter().position(|c| *c == 0).unwrap_or(w.len())]);
+    let mut found = Vec::new();
+    let mut name = [0u16; 64]; // a volume name has 49 characters
+    // SAFETY: name is a writable buffer of the length given, here and below.
+    let find = unsafe { FindFirstVolumeW(name.as_mut_ptr(), name.len() as u32) };
+    if find == INVALID_HANDLE_VALUE {
+        return found;
+    }
+    loop {
+        let volume = text(&name);
+        let mut paths = vec![0u16; 1024];
+        let mut length = 0u32;
+        // SAFETY: both strings are NUL-terminated or sized; length is a u32.
+        let ok = unsafe {
+            GetVolumePathNamesForVolumeNameW(wide(&volume).as_ptr(), paths.as_mut_ptr(), paths.len() as u32, &mut length) != 0
+        };
+        let mounted = if ok {
+            paths.split(|c| *c == 0).take_while(|p| !p.is_empty()).map(text).collect()
+        } else {
+            Vec::new()
+        };
+        found.push((volume, mounted));
+        if unsafe { FindNextVolumeW(find, name.as_mut_ptr(), name.len() as u32) } == 0 {
+            break;
+        }
+    }
+    // SAFETY: find came from FindFirstVolumeW and is closed once.
+    unsafe { FindVolumeClose(find) };
+    found
+}
+
 /// Lock + dismount every volume on the target physical disk and RETURN the
 /// locked volume handles. The caller MUST keep them alive for the whole
 /// write: Windows denies raw writes to a physical drive's sectors that fall
@@ -292,18 +337,14 @@ fn ioctl(h: Handle, code: u32) -> bool {
 /// dismounted and its handle kept.
 fn lock_and_dismount_volumes(disk: u32, diag: &mut DiagLog) -> Vec<OwnedHandle> {
     let mut held = Vec::new();
-    // SAFETY: no arguments.
-    let mask = unsafe { GetLogicalDrives() };
-    for i in 0..26u32 {
-        if mask & (1 << i) == 0 {
-            continue;
-        }
-        let letter = (b'A' + i as u8) as char;
-        let vol_path = format!("\\\\.\\{}:", letter);
+    for (volume, mounted) in volumes() {
+        // A volume is opened by its name without the last backslash.
+        let vol_path = volume.trim_end_matches('\\');
+        let letter = if mounted.is_empty() { "without a letter".to_string() } else { mounted.join(" ") };
 
         // Query which physical disk this volume sits on (0 access is enough
         // for IOCTL_STORAGE_GET_DEVICE_NUMBER).
-        let query = match open_handle(&vol_path, 0, 0) {
+        let query = match open_handle(vol_path, 0, 0) {
             Ok(h) => h,
             Err(_) => continue,
         };
@@ -323,15 +364,19 @@ fn lock_and_dismount_volumes(disk: u32, diag: &mut DiagLog) -> Vec<OwnedHandle> 
             ) != 0
         };
         drop(query);
-        if !ok || sdn.device_number != disk {
+        // Optical drives count from 0 too: only FILE_DEVICE_DISK is a disk.
+        if !ok || sdn.device_type != FILE_DEVICE_DISK || sdn.device_number != disk {
             continue;
         }
 
-        eprintln!("[flash-win] locking + dismounting volume {}:", letter);
+        eprintln!("[flash-win] locking + dismounting volume {}", letter);
         diag.push_str(&format!("volume {}: lock+dismount\n", letter));
-        let vh = match open_handle(&vol_path, GENERIC_READ | GENERIC_WRITE, 0) {
+        let vh = match open_handle(vol_path, GENERIC_READ | GENERIC_WRITE, 0) {
             Ok(h) => h,
-            Err(_) => continue,
+            Err(e) => {
+                diag.push_str(&format!("volume {}: open failed, win {}\n", letter, e));
+                continue;
+            }
         };
 
         // Lock with geometric backoff (Explorer / AV / indexer may hold it).
@@ -351,20 +396,25 @@ fn lock_and_dismount_volumes(disk: u32, diag: &mut DiagLog) -> Vec<OwnedHandle> 
         // is what lets the physical-drive write through.
         ioctl(vh.0, FSCTL_DISMOUNT_VOLUME);
         if !locked {
-            eprintln!("[flash-win] warning: could not lock {}: — write may still be denied", letter);
+            eprintln!("[flash-win] warning: could not lock {} — write may still be denied", letter);
             diag.push_str(&format!("volume {}: LOCK FAILED, write may be denied\n", letter));
         } else {
             diag.push_str(&format!("volume {}: locked\n", letter));
         }
 
-        // Remove the drive letter so Explorer stops probing it (mountpoint
-        // must end in a backslash). This does not affect the lock we hold.
-        let mp = wide(&format!("{}:\\", letter));
-        // SAFETY: mp is a valid NUL-terminated UTF-16 string.
-        unsafe { DeleteVolumeMountPointW(mp.as_ptr()) };
+        // Take its letter off so Explorer stops probing it. This does not
+        // affect the lock we hold.
+        for path in &mounted {
+            // SAFETY: a valid NUL-terminated UTF-16 string, ending in a
+            // backslash as Windows gave it.
+            unsafe { DeleteVolumeMountPointW(wide(path).as_ptr()) };
+        }
 
         // Keep the (locked) handle alive by moving it into the returned vec.
         held.push(vh);
+    }
+    if held.is_empty() {
+        diag.push_str("no volumes to lock on the disk\n");
     }
     held
 }
