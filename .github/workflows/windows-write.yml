@@ -57,7 +57,13 @@ jobs:
           Get-MpComputerStatus | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled
           Set-MpPreference -DisableRealtimeMonitoring $false
           Set-MpPreference -EnableControlledFolderAccess Enabled
-          Start-Sleep 5
+          # The runner leaves its own drives out of Defender.
+          (Get-MpPreference).ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+          foreach ($i in 1..30) {
+            if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { break }
+            Start-Sleep 2
+          }
+          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, IsTamperProtected
           Get-MpPreference | Format-List EnableControlledFolderAccess, DisableRealtimeMonitoring, ExclusionPath
           reg query "HKLM\SOFTWARE\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access"
           $disk = (Get-Disk | Where-Object Size -eq 256MB).Number
