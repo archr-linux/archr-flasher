@@ -1,0 +1,3 @@
+# The boot files the app carries go to the card as they are: a checkout on
+# Windows must not turn their line ends into CRLF.
+* text=auto eol=lf
