@@ -47,3 +47,22 @@ jobs:
           $env:ARCHR_TEST_DISK = $part.DiskNumber
           cargo test writes_a_disk_whose_volume_has_no_letter -- --ignored --nocapture
           exit $LASTEXITCODE
+      # Windows' ransomware protection refuses writes to a disk's first
+      # sectors: which error the writer gets, and whether it can tell.
+      - name: Write with controlled folder access on
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          Get-Service WinDefend | Format-List Name, Status
+          Get-MpComputerStatus | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Set-MpPreference -EnableControlledFolderAccess Enabled
+          Start-Sleep 5
+          Get-MpPreference | Format-List EnableControlledFolderAccess, DisableRealtimeMonitoring, ExclusionPath
+          reg query "HKLM\SOFTWARE\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access"
+          $disk = (Get-Disk | Where-Object Size -eq 256MB).Number
+          $env:ARCHR_TEST_DISK = $disk
+          cargo test writes_a_disk_whose_volume_has_no_letter -- --ignored --nocapture
+          "write exit: $LASTEXITCODE"
+          Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 8 | Format-List Id, Message
+          exit 0
