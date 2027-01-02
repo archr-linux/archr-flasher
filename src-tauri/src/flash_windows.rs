@@ -1040,14 +1040,7 @@ mod tests {
         let disk: u32 = std::env::var("ARCHR_TEST_DISK").unwrap().parse().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("card.img");
-        // One partition at 1 MiB, in the 32 MiB of an image without zeros.
-        let mut bytes: Vec<u8> = (0..32usize << 20).map(|i| (i % 251) as u8 + 1).collect();
-        bytes[446..512].fill(0);
-        bytes[450] = 0x0c;
-        bytes[454..458].copy_from_slice(&2048u32.to_le_bytes());
-        bytes[458..462].copy_from_slice(&40960u32.to_le_bytes());
-        bytes[510..512].copy_from_slice(&[0x55, 0xaa]);
-        std::fs::write(&path, &bytes).unwrap();
+        crate::test_support::archr_boot_image(&path);
         let mut image =
             crate::preflight::PreparedImage::from_file(File::open(&path).unwrap(), path.clone())
                 .unwrap();
